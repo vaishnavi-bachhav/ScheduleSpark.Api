@@ -19,12 +19,14 @@ public sealed class ScheduleImportService(
     IOfferingRepository offerings,
     IInstructorRepository instructors,
     IRoomRepository rooms,
+    ILaboratoryRepository laboratories,
+    IConstraintRepository constraints,
     IScheduleBlockConfigurationRepository blockConfigurations,
     IInstructorAvailabilityRepository instructorAvailability) : IScheduleImportService
 {
     private sealed record ImportTable(string Name, List<string> Headers, List<Dictionary<string, string>> Rows);
-    private sealed record CourseReference(int Row, string InstructorName, string RoomNumber);
-    private sealed record AvailabilityRow(int Row, string Name, string Day, string TimeBlock);
+    private sealed record CourseReference(int Row, string InstructorEmail, string RoomNumber);
+    private sealed record AvailabilityRow(int Row, string Email, string Name, string Semester, string Day, string TimeBlock);
 
     public async Task<ScheduleImportPreview> PreviewAsync(string semester, IReadOnlyList<IFormFile> files)
     {
@@ -61,21 +63,38 @@ public sealed class ScheduleImportService(
             return new(batch, warnings, errors, false);
         }
 
+        if (files.Any(file => Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase)))
+        {
+            var requiredSheets = new[] { "Courses", "Instructors", "InstructorAvailability", "Rooms", "Labs", "Constraints" };
+            foreach (var missingSheet in requiredSheets.Where(name => !tables.Any(table => table.Name == name)))
+                errors.Add(new("Error", "Workbook", 0, $"Required sheet '{missingSheet}' is missing."));
+        }
+        if (tables.Any(table => table.Name == "UniversityBlocks"))
+            errors.Add(new("Error", "UniversityBlocks", 0, "University block imports are no longer supported. Remove this sheet and manage blocks in Schedule Settings."));
+
         var existingCourses = await offerings.GetBySemesterAsync(semester);
         var existingInstructors = await instructors.GetAllAsync();
         var existingRooms = await rooms.GetAllAsync();
+        var existingLabs = await laboratories.GetAllAsync();
+        var existingConstraints = await constraints.GetAllAsync();
         var blockConfiguration = await blockConfigurations.GetOrCreateAsync(semester);
-        var existingCourseCodes = existingCourses.Select(x => Normalize(x.CourseCode)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var instructorByName = existingInstructors.GroupBy(x => Normalize(x.Name)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+        var existingCourseByCode = existingCourses.GroupBy(x => Normalize(x.CourseCode)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+        var uploadedCourseCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var instructorByEmail = existingInstructors.Where(x => !string.IsNullOrWhiteSpace(x.Email)).GroupBy(x => NormalizeEmail(x.Email)).ToDictionary(x => x.Key, x => x.ToList(), StringComparer.OrdinalIgnoreCase);
         var roomByNumber = existingRooms.GroupBy(x => Normalize(x.RoomNumber)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
-        var uploadedInstructorNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var uploadedInstructorEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var uploadedRoomNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var instructorEmailCounts = tables.Where(x => x.Name == "Instructors")
+            .SelectMany(table => table.Rows.Select(row => NormalizeEmail(Get(row, "InstructorEmail", "Email"))))
+            .Where(email => email.Length > 0)
+            .GroupBy(email => email, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
         var schemaValid = true;
         var courseReferences = new List<CourseReference>();
 
         foreach (var table in tables.Where(x => x.Name == "Courses"))
         {
-            if (!HasColumns(table, errors, "CourseCode", "CourseTitle", "Credits", "PredictedEnrollment")) schemaValid = false;
+            if (!HasColumns(table, errors, "CourseCode", "CourseTitle", "Credits", "PredictedEnrollment", "Semester")) schemaValid = false;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rowNumber = 1;
             foreach (var row in table.Rows)
@@ -83,50 +102,58 @@ public sealed class ScheduleImportService(
                 rowNumber++;
                 var code = Get(row, "CourseCode", "Code");
                 var title = Get(row, "CourseTitle", "Title", "CourseName");
+                var rowSemester = Get(row, "Semester");
+                if (!string.Equals(rowSemester.Trim(), semester.Trim(), StringComparison.OrdinalIgnoreCase)) { errors.Add(new("Error", table.Name, rowNumber, $"Semester must match the selected semester ({semester}).", "Semester")); continue; }
                 if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(title)) { errors.Add(new("Error", table.Name, rowNumber, "Course code and course title are required.")); continue; }
-                if (!seen.Add(Normalize(code)) || existingCourseCodes.Contains(Normalize(code))) { errors.Add(new("Error", table.Name, rowNumber, $"Course code {code} is duplicated in this upload or already exists for {semester}.")); continue; }
+                if (!seen.Add(Normalize(code)) || !uploadedCourseCodes.Add(Normalize(code))) { errors.Add(new("Error", table.Name, rowNumber, $"Course code {code} appears more than once in this upload.")); continue; }
                 if (!TryInt(Get(row, "Credits"), out var credits) || credits <= 0 || !TryInt(Get(row, "PredictedEnrollment", "Enrollment"), out var predicted) || predicted < 0)
                 { errors.Add(new("Error", table.Name, rowNumber, "Credits must be a positive whole number and predicted enrollment must be zero or greater.")); continue; }
                 var historicalText = Get(row, "HistoricalEnrollment");
                 if (!string.IsNullOrWhiteSpace(historicalText) && (!TryInt(historicalText, out var historical) || historical < 0)) { errors.Add(new("Error", table.Name, rowNumber, "Historical enrollment must be a whole number greater than or equal to zero.")); continue; }
                 if (!TryBool(Get(row, "RequiresLab", "Laboratory"), out var requiresLab)) { errors.Add(new("Error", table.Name, rowNumber, "RequiresLab must be true/false, yes/no, or 1/0.")); continue; }
-                batch.Courses.Add(new CourseOffering
+                var course = new CourseOffering
                 {
                 CourseCode = code.Trim(), CourseTitle = title.Trim(), Semester = semester, Credits = credits,
                     HistoricalEnrollment = int.TryParse(historicalText, out var parsedHistorical) ? parsedHistorical : 0,
                     PredictedEnrollment = predicted, RequiresLab = requiresLab,
                     RequiredEquipment = SplitList(Get(row, "RequiredEquipment", "Equipment")),
                     CrossListedWith = NullIfEmpty(Get(row, "CrossListedWith")), CoLocationGroup = NullIfEmpty(Get(row, "CoLocationGroup"))
-                });
-                existingCourseCodes.Add(Normalize(code));
-                courseReferences.Add(new(rowNumber, Get(row, "InstructorName", "Instructor"), Get(row, "RoomNumber", "Room")));
+                };
+                if (existingCourseByCode.TryGetValue(Normalize(code), out var currentCourse)) course.Id = currentCourse.Id;
+                batch.Courses.Add(course);
+                courseReferences.Add(new(rowNumber, NormalizeEmail(Get(row, "InstructorEmail", "InstructorEmailAddress")), Get(row, "RoomNumber", "Room")));
             }
         }
 
         foreach (var table in tables.Where(x => x.Name == "Instructors"))
         {
-            if (!HasColumns(table, errors, "Name")) schemaValid = false;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!HasColumns(table, errors, "InstructorEmail", "InstructorName")) schemaValid = false;
             var rowNumber = 1;
             foreach (var row in table.Rows)
             {
                 rowNumber++;
-                var name = Get(row, "Name", "InstructorName");
+                var name = Get(row, "InstructorName", "Name");
+                var email = NormalizeEmail(Get(row, "InstructorEmail", "Email"));
+                if (string.IsNullOrWhiteSpace(email)) { errors.Add(new("Error", table.Name, rowNumber, "InstructorEmail is required because it uniquely identifies the instructor.", "InstructorEmail")); continue; }
+                if (!Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$", RegexOptions.CultureInvariant)) { errors.Add(new("Error", table.Name, rowNumber, $"Invalid instructor email '{email}'.", "InstructorEmail")); continue; }
                 if (string.IsNullOrWhiteSpace(name)) { errors.Add(new("Error", table.Name, rowNumber, "Instructor name is required.")); continue; }
-                if (!seen.Add(Normalize(name)) || !uploadedInstructorNames.Add(Normalize(name))) { errors.Add(new("Error", table.Name, rowNumber, $"Instructor {name} appears more than once in this upload.")); continue; }
+                if (instructorEmailCounts.GetValueOrDefault(email) > 1) { errors.Add(new("Error", table.Name, rowNumber, $"Instructor email {email} appears more than once in this upload.", "InstructorEmail")); continue; }
+                if (!uploadedInstructorEmails.Add(email)) { errors.Add(new("Error", table.Name, rowNumber, $"Instructor email {email} appears more than once in this upload.", "InstructorEmail")); continue; }
+                if (instructorByEmail.TryGetValue(email, out var matches) && matches.Count > 1) { errors.Add(new("Error", table.Name, rowNumber, "This email address is associated with multiple instructor records.", "InstructorEmail")); continue; }
+                if (matches is { Count: 1 } && existingInstructors.Any(x => Normalize(x.Name) == Normalize(name) && x.Id != matches[0].Id)) { errors.Add(new("Error", table.Name, rowNumber, "This email address is already used by another instructor.", "InstructorEmail")); continue; }
                 var maxText = Get(row, "MaximumCourseLoad", "MaxLoad");
                 if (!string.IsNullOrWhiteSpace(maxText) && (!TryInt(maxText, out var maxLoad) || maxLoad < 0)) { errors.Add(new("Error", table.Name, rowNumber, "Maximum course load must be a whole number greater than or equal to zero.")); continue; }
                 if (!TryBool(Get(row, "PrefersBackToBack"), out var backToBack)) { errors.Add(new("Error", table.Name, rowNumber, "PrefersBackToBack must be true/false, yes/no, or 1/0.")); continue; }
                 var instructor = new Instructor
                 {
-                    Name = name.Trim(), QualifiedCourses = SplitList(Get(row, "QualifiedCourses")),
+                    Email = email, Name = name.Trim(), AcademicRank = Get(row, "AcademicRank", "Rank").Trim(), QualifiedCourses = SplitList(Get(row, "QualifiedCourses")),
                     PreferredCourses = SplitList(Get(row, "PreferredCourses")),
                     MaximumCourseLoad = string.IsNullOrWhiteSpace(maxText) ? 2 : int.Parse(maxText, CultureInfo.InvariantCulture),
                     PrefersBackToBack = backToBack
                 };
-                if (instructorByName.TryGetValue(Normalize(name), out var existing)) instructor.Id = existing.Id;
+                if (matches is { Count: 1 } existingMatches) instructor.Id = existingMatches[0].Id;
                 batch.Instructors.Add(instructor);
-                instructorByName[Normalize(name)] = instructor;
+                instructorByEmail[email] = [instructor];
             }
         }
 
@@ -150,10 +177,66 @@ public sealed class ScheduleImportService(
             }
         }
 
+        var labKeys = new Dictionary<string, Laboratory>(StringComparer.OrdinalIgnoreCase);
+        foreach (var lab in existingLabs)
+        {
+            labKeys.TryAdd(LabMatchKey(lab), lab);
+            if (!string.IsNullOrWhiteSpace(lab.LabId)) labKeys.TryAdd($"id:{Normalize(lab.LabId)}", lab);
+            if (!string.IsNullOrWhiteSpace(lab.CourseCode) && !string.IsNullOrWhiteSpace(lab.LabSection)) labKeys.TryAdd(LabMatchKey(lab.CourseCode, lab.LabSection), lab);
+        }
+        var uploadedLabKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var table in tables.Where(x => x.Name == "Labs"))
+        {
+            var labHeaders = table.Headers.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var hasLabId = labHeaders.Contains("labid") || labHeaders.Contains("id");
+            var hasCompositeKey = (labHeaders.Contains("coursecode") || labHeaders.Contains("course")) && (labHeaders.Contains("labsection") || labHeaders.Contains("section"));
+            if (!hasLabId && !hasCompositeKey) { errors.Add(new("Error", table.Name, 1, "Provide LabId or both CourseCode and LabSection columns.")); schemaValid = false; }
+            var rowNumber = 1;
+            foreach (var row in table.Rows)
+            {
+                rowNumber++;
+                var labId = Get(row, "LabId", "LabID", "Id").Trim();
+                var courseCode = Get(row, "CourseCode", "Course").Trim();
+                var section = Get(row, "LabSection", "Section").Trim();
+                var matchKey = !string.IsNullOrWhiteSpace(labId) ? $"id:{Normalize(labId)}" : LabMatchKey(courseCode, section);
+                if ((string.IsNullOrWhiteSpace(labId) && (string.IsNullOrWhiteSpace(courseCode) || string.IsNullOrWhiteSpace(section))) || !uploadedLabKeys.Add(matchKey))
+                { errors.Add(new("Error", table.Name, rowNumber, "Provide a unique LabId or both CourseCode and LabSection.")); continue; }
+                var capacityText = Get(row, "Capacity");
+                if (!string.IsNullOrWhiteSpace(capacityText) && (!TryInt(capacityText, out var labCapacity) || labCapacity < 0))
+                { errors.Add(new("Error", table.Name, rowNumber, "Lab capacity must be a whole number greater than or equal to zero.")); continue; }
+                var lab = new Laboratory { LabId = labId, CourseCode = courseCode, LabSection = section, Capacity = string.IsNullOrWhiteSpace(capacityText) ? 0 : int.Parse(capacityText, CultureInfo.InvariantCulture), Equipment = SplitList(Get(row, "Equipment", "RequiredEquipment")) };
+                if (labKeys.TryGetValue(matchKey, out var existingLab)) lab.Id = existingLab.Id;
+                batch.Labs.Add(lab);
+            }
+        }
+
+        var constraintKeys = existingConstraints.GroupBy(x => Normalize(x.Name)).ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var uploadedConstraintKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var table in tables.Where(x => x.Name == "Constraints"))
+        {
+            if (!HasColumns(table, errors, "Name")) schemaValid = false;
+            var rowNumber = 1;
+            foreach (var row in table.Rows)
+            {
+                rowNumber++;
+                var name = Get(row, "ConstraintName", "Name").Trim();
+                if (string.IsNullOrWhiteSpace(name) || !uploadedConstraintKeys.Add(Normalize(name)))
+                { errors.Add(new("Error", table.Name, rowNumber, "Constraint name is required and must be unique in this workbook.")); continue; }
+                var priorityText = Get(row, "Priority");
+                if (!string.IsNullOrWhiteSpace(priorityText) && (!TryInt(priorityText, out var priority) || priority < 1))
+                { errors.Add(new("Error", table.Name, rowNumber, "Priority must be a positive whole number.")); continue; }
+                if (!TryBool(Get(row, "Enabled"), out var enabled))
+                { errors.Add(new("Error", table.Name, rowNumber, "Enabled must be true/false, yes/no, or 1/0.")); continue; }
+                var constraint = new SchedulingConstraint { Name = name, Description = Get(row, "Description").Trim(), Type = NullIfEmpty(Get(row, "Type", "ConstraintType")) ?? "Required", Priority = string.IsNullOrWhiteSpace(priorityText) ? 1 : int.Parse(priorityText, CultureInfo.InvariantCulture), Enabled = enabled, Source = NullIfEmpty(Get(row, "Source")) ?? "Department rule" };
+                if (constraintKeys.TryGetValue(Normalize(name), out var existingConstraint)) constraint.Id = existingConstraint.Id;
+                batch.Constraints.Add(constraint);
+            }
+        }
+
         foreach (var reference in courseReferences)
         {
-            if (!string.IsNullOrWhiteSpace(reference.InstructorName) && !instructorByName.ContainsKey(Normalize(reference.InstructorName)))
-                warnings.Add(new("Warning", "Courses", reference.Row, $"Instructor '{reference.InstructorName}' is not present in the workspace or this upload."));
+            if (!string.IsNullOrWhiteSpace(reference.InstructorEmail) && !instructorByEmail.ContainsKey(reference.InstructorEmail))
+                warnings.Add(new("Warning", "CourseOfferings", reference.Row, $"Instructor email '{reference.InstructorEmail}' is not present in the workspace or this upload.", "InstructorEmail"));
             if (!string.IsNullOrWhiteSpace(reference.RoomNumber) && !roomByNumber.ContainsKey(Normalize(reference.RoomNumber)))
                 warnings.Add(new("Warning", "Courses", reference.Row, $"Room '{reference.RoomNumber}' is not present in the workspace or this upload."));
         }
@@ -161,21 +244,64 @@ public sealed class ScheduleImportService(
         var instructorAvailabilityRows = new List<AvailabilityRow>();
         foreach (var table in tables.Where(x => x.Name == "InstructorAvailability"))
         {
-            if (!HasColumns(table, errors, "InstructorName", "Day", "TimeBlock")) schemaValid = false;
+            var hasAvailabilityEmail = HasAnyColumns(table, "InstructorEmail", "Email");
+            var hasAvailabilityName = HasAnyColumns(table, "InstructorName", "Name");
+            if (!hasAvailabilityEmail && !hasAvailabilityName)
+            {
+                errors.Add(new("Error", table.Name, 1, "Provide either InstructorEmail or InstructorName.", "InstructorEmail or InstructorName"));
+                schemaValid = false;
+            }
+            if (!HasColumns(table, errors, "Day", "TimeBlock")) schemaValid = false;
             var rowNumber = 1;
-            foreach (var row in table.Rows) { rowNumber++; instructorAvailabilityRows.Add(new(rowNumber, Get(row, "InstructorName", "Instructor", "Name"), Get(row, "Day"), Get(row, "TimeBlock", "Block", "Time"))); }
+            foreach (var row in table.Rows)
+            {
+                rowNumber++;
+                instructorAvailabilityRows.Add(new(
+                    rowNumber,
+                    NormalizeEmail(Get(row, "InstructorEmail", "Email", "EmailAddress")),
+                    Get(row, "InstructorName", "Name", "FullName", "Instructor"),
+                    Get(row, "Semester", "Term"),
+                    Get(row, "Day", "Days", "MeetingDay"),
+                    Get(row, "TimeBlock", "Block", "Time", "ClassTime")));
+            }
         }
         var availabilityByInstructor = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var resolvedInstructors = new Dictionary<string, Instructor>(StringComparer.OrdinalIgnoreCase);
+        var allInstructors = existingInstructors.ToList();
+        foreach (var imported in batch.Instructors)
+        {
+            var existingIndex = allInstructors.FindIndex(item => item.Id == imported.Id);
+            if (existingIndex >= 0) allInstructors[existingIndex] = imported;
+            else allInstructors.Add(imported);
+        }
+        var instructorByName = allInstructors.GroupBy(item => Normalize(item.Name)).ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
         foreach (var item in instructorAvailabilityRows)
         {
-            if (string.IsNullOrWhiteSpace(item.Name) || !instructorByName.TryGetValue(Normalize(item.Name), out var instructor))
-            { warnings.Add(new("Warning", "InstructorAvailability", item.Row, $"Unknown instructor '{item.Name}'. This availability row was skipped.")); continue; }
+            var rowSemester = string.IsNullOrWhiteSpace(item.Semester) ? semester : item.Semester.Trim();
+            if (!string.Equals(rowSemester, semester.Trim(), StringComparison.OrdinalIgnoreCase)) { errors.Add(new("Error", "InstructorAvailability", item.Row, $"Semester must match the selected semester ({semester}).", "Semester")); continue; }
+            Instructor? instructor = null;
+            if (!string.IsNullOrWhiteSpace(item.Email) && instructorByEmail.TryGetValue(item.Email, out var instructorsForEmail))
+            {
+                if (instructorsForEmail.Count != 1) { errors.Add(new("Error", "InstructorAvailability", item.Row, $"Instructor email '{item.Email}' is associated with multiple instructor records.", "InstructorEmail")); continue; }
+                instructor = instructorsForEmail[0];
+            }
+            if (instructor is null && !string.IsNullOrWhiteSpace(item.Name) && instructorByName.TryGetValue(Normalize(item.Name), out var instructorsForName))
+            {
+                if (instructorsForName.Count != 1) { errors.Add(new("Error", "InstructorAvailability", item.Row, $"Instructor name '{item.Name}' matches multiple records. Use InstructorEmail instead.", "InstructorName")); continue; }
+                instructor = instructorsForName[0];
+            }
+            if (instructor is null)
+            {
+                var identifier = !string.IsNullOrWhiteSpace(item.Email) ? item.Email : item.Name;
+                warnings.Add(new("Warning", "InstructorAvailability", item.Row, $"Unknown instructor '{identifier}'. This availability row was skipped.", "InstructorEmail or InstructorName")); continue;
+            }
             if (!TryNormalizeBlock(item.Day, item.TimeBlock, blockConfiguration.Blocks, out var normalized, out var error)) { errors.Add(new("Error", "InstructorAvailability", item.Row, error)); continue; }
             if (!availabilityByInstructor.TryGetValue(instructor.Id, out var selected)) availabilityByInstructor[instructor.Id] = selected = new(StringComparer.OrdinalIgnoreCase);
+            resolvedInstructors[instructor.Id] = instructor;
             selected.Add(normalized);
         }
         foreach (var (instructorId, selected) in availabilityByInstructor)
-            batch.InstructorAvailability.Add(new InstructorSemesterAvailability { InstructorId = instructorId, Semester = semester, AvailableBlocks = selected.ToList() });
+            batch.InstructorAvailability.Add(new ScheduleImportAvailability { InstructorEmail = NormalizeEmail(resolvedInstructors[instructorId].Email), InstructorId = instructorId, Semester = semester, AvailableBlocks = selected.ToList() });
 
         foreach (var table in tables.Where(x => x.Name == "RoomAvailability"))
         {
@@ -186,7 +312,12 @@ public sealed class ScheduleImportService(
                 rowNumber++;
                 var number = Get(row, "RoomNumber", "Room");
                 if (string.IsNullOrWhiteSpace(number) || !roomByNumber.TryGetValue(Normalize(number), out var room))
-                { warnings.Add(new("Warning", "RoomAvailability", rowNumber, $"Unknown room '{number}'. This availability row was skipped.")); continue; }
+                {
+                    var knownRoomNumbers = string.Join(", ", roomByNumber.Values.Select(item => item.RoomNumber).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase));
+                    var detail = string.IsNullOrWhiteSpace(number) ? "Room number is required." : $"Unknown room '{number}'.";
+                    if (!string.IsNullOrWhiteSpace(knownRoomNumbers)) detail += $" Known room numbers: {knownRoomNumbers}. Check that Rooms and RoomAvailability use the same value.";
+                    warnings.Add(new("Warning", "RoomAvailability", rowNumber, detail, "RoomNumber")); continue;
+                }
                 if (!TryNormalizeBlock(Get(row, "Day"), Get(row, "TimeBlock", "Block", "Time"), blockConfiguration.Blocks, out var normalized, out var error) || normalized.StartsWith("Asynchronous ", StringComparison.OrdinalIgnoreCase))
                 { errors.Add(new("Error", "RoomAvailability", rowNumber, error.Length > 0 ? error : "Rooms cannot have asynchronous availability.")); continue; }
                 if (!batch.Rooms.Contains(room))
@@ -197,10 +328,10 @@ public sealed class ScheduleImportService(
             }
         }
 
-        if (!tables.Any(x => x.Name is "Courses" or "Instructors" or "Rooms" or "InstructorAvailability" or "RoomAvailability"))
-            errors.Add(new("Error", "File", 0, "No recognized sheets were found. Use Courses, Instructors, Rooms, InstructorAvailability, and RoomAvailability."));
-        var hasValidRecords = batch.Courses.Count + batch.Instructors.Count + batch.Rooms.Count + batch.InstructorAvailability.Count > 0;
-        return new(batch, warnings, errors, schemaValid && hasValidRecords && !errors.Any(x => x.Row == 0 || x.Row == 1));
+        if (!tables.Any(x => x.Name is "Courses" or "Instructors" or "Rooms" or "InstructorAvailability" or "RoomAvailability" or "Labs" or "Constraints"))
+            errors.Add(new("Error", "File", 0, "No recognized scheduling sheets were found."));
+        var hasValidRecords = batch.Courses.Count + batch.Instructors.Count + batch.Rooms.Count + batch.InstructorAvailability.Count + batch.Labs.Count + batch.Constraints.Count > 0;
+        return new(batch, warnings, errors, schemaValid && hasValidRecords && errors.Count == 0);
     }
 
     public async Task<ScheduleImportSummary> ConfirmAsync(ScheduleImportBatch batch)
@@ -211,25 +342,77 @@ public sealed class ScheduleImportService(
             return new(0, 0, 0, 0, warnings, [new("Error", "Import", 0, "Semester is required.")]);
 
         var existingCourses = await offerings.GetBySemesterAsync(batch.Semester);
-        var knownCodes = existingCourses.Select(x => Normalize(x.CourseCode)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var knownCodes = existingCourses.GroupBy(x => Normalize(x.CourseCode)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+        var importCourseCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var course in batch.Courses)
+            if (string.IsNullOrWhiteSpace(course.CourseCode) || string.IsNullOrWhiteSpace(course.CourseTitle) || !importCourseCodes.Add(Normalize(course.CourseCode)))
+                errors.Add(new("Error", "Courses", 0, $"Course {course.CourseCode} is incomplete or duplicated in this import."));
+
+        var existingInstructors = await instructors.GetAllAsync();
+        var existingEmailGroups = existingInstructors.Where(x => !string.IsNullOrWhiteSpace(x.Email)).GroupBy(x => NormalizeEmail(x.Email), StringComparer.OrdinalIgnoreCase).ToDictionary(x => x.Key, x => x.ToList(), StringComparer.OrdinalIgnoreCase);
+        var emailSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var instructor in batch.Instructors)
+        {
+            var email = NormalizeEmail(instructor.Email);
+            if (string.IsNullOrWhiteSpace(instructor.Name) || !Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$", RegexOptions.CultureInvariant) || !emailSet.Add(email))
+                errors.Add(new("Error", "Instructors", 0, "Each instructor needs a valid, unique email address and a name."));
+            if (existingEmailGroups.TryGetValue(email, out var matches) && matches.Count > 1)
+                errors.Add(new("Error", "Instructors", 0, $"Email {email} is associated with multiple instructor records."));
+            if (matches is { Count: 1 } && existingInstructors.Any(x => Normalize(x.Name) == Normalize(instructor.Name) && x.Id != matches[0].Id))
+                errors.Add(new("Error", "Instructors", 0, $"Email {email} is already used by another instructor."));
+            instructor.Email = email;
+        }
+        var knownInstructorIds = existingInstructors.Select(item => item.Id).Concat(batch.Instructors.Select(item => item.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var availability in batch.InstructorAvailability)
+            if (!emailSet.Contains(NormalizeEmail(availability.InstructorEmail)) && !existingEmailGroups.ContainsKey(NormalizeEmail(availability.InstructorEmail)) && (string.IsNullOrWhiteSpace(availability.InstructorId) || !knownInstructorIds.Contains(availability.InstructorId)))
+                errors.Add(new("Error", "InstructorAvailability", 0, $"Instructor email {availability.InstructorEmail} was not found."));
+
+        var existingRoomsForValidation = await rooms.GetAllAsync();
+        var uploadedRoomNumbers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var room in batch.Rooms)
+            if (string.IsNullOrWhiteSpace(room.RoomNumber) || room.Capacity <= 0 || string.IsNullOrWhiteSpace(room.RoomType) || !uploadedRoomNumbers.Add(Normalize(room.RoomNumber)))
+                errors.Add(new("Error", "Rooms", 0, $"Room {room.RoomNumber} is incomplete or duplicated."));
+
+        var availableBlocks = (await blockConfigurations.GetOrCreateAsync(batch.Semester)).Blocks;
+        foreach (var availability in batch.InstructorAvailability)
+            if (availability.AvailableBlocks.Count == 0 || availability.AvailableBlocks.Any(selection => !IsApprovedAvailability(selection, availableBlocks)))
+                errors.Add(new("Error", "InstructorAvailability", 0, "Instructor availability contains an empty or disabled block."));
+        var knownLabKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var existingLabs = await laboratories.GetAllAsync();
+        foreach (var lab in batch.Labs)
+        {
+            var key = LabMatchKey(lab);
+            if ((string.IsNullOrWhiteSpace(lab.LabId) && (string.IsNullOrWhiteSpace(lab.CourseCode) || string.IsNullOrWhiteSpace(lab.LabSection))) || lab.Capacity < 0 || !knownLabKeys.Add(key))
+                errors.Add(new("Error", "Labs", 0, "Each lab needs a unique LabId or CourseCode and LabSection, with non-negative capacity."));
+            else if (existingLabs.FirstOrDefault(item => LabMatchKey(item) == key || (!string.IsNullOrWhiteSpace(item.CourseCode) && !string.IsNullOrWhiteSpace(item.LabSection) && LabMatchKey(item.CourseCode, item.LabSection) == key) || (!string.IsNullOrWhiteSpace(lab.LabId) && Normalize(item.LabId) == Normalize(lab.LabId))) is { } existingLab)
+                lab.Id = existingLab.Id;
+        }
+        var existingConstraints = await constraints.GetAllAsync();
+        var constraintNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var constraint in batch.Constraints)
+        {
+            if (string.IsNullOrWhiteSpace(constraint.Name) || constraint.Priority < 1 || !constraintNames.Add(Normalize(constraint.Name)))
+                errors.Add(new("Error", "Constraints", 0, "Constraint names must be present and unique, and priority must be positive."));
+            else if (existingConstraints.FirstOrDefault(item => Normalize(item.Name) == Normalize(constraint.Name)) is { } existingConstraint)
+                constraint.Id = existingConstraint.Id;
+        }
+        if (errors.Count > 0) return new(0, 0, 0, 0, warnings, errors);
+
         var coursesImported = 0;
         foreach (var course in batch.Courses)
         {
-            if (string.IsNullOrWhiteSpace(course.CourseCode) || string.IsNullOrWhiteSpace(course.CourseTitle) || !knownCodes.Add(Normalize(course.CourseCode)))
-            { errors.Add(new("Error", "Courses", 0, $"Course {course.CourseCode} is incomplete or already exists for {batch.Semester}.")); continue; }
             course.Semester = batch.Semester;
-            await offerings.AddAsync(course);
+            if (knownCodes.TryGetValue(Normalize(course.CourseCode), out var existingCourse)) { course.Id = existingCourse.Id; await offerings.UpdateAsync(course); }
+            else { await offerings.AddAsync(course); knownCodes[Normalize(course.CourseCode)] = course; }
             coursesImported++;
         }
 
-        var existingInstructors = await instructors.GetAllAsync();
-        var knownInstructors = existingInstructors.GroupBy(x => Normalize(x.Name)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+        var knownInstructors = existingEmailGroups.Where(x => x.Value.Count == 1).ToDictionary(x => x.Key, x => x.Value[0], StringComparer.OrdinalIgnoreCase);
         var instructorsImported = 0;
         foreach (var instructor in batch.Instructors)
         {
-            if (string.IsNullOrWhiteSpace(instructor.Name)) { errors.Add(new("Error", "Instructors", 0, "An instructor without a name was not imported.")); continue; }
-            if (knownInstructors.TryGetValue(Normalize(instructor.Name), out var current)) { instructor.Id = current.Id; await instructors.UpdateAsync(instructor); }
-            else { await instructors.AddAsync(instructor); knownInstructors[Normalize(instructor.Name)] = instructor; }
+            if (knownInstructors.TryGetValue(instructor.Email, out var current)) { instructor.Id = current.Id; await instructors.UpdateAsync(instructor); }
+            else { await instructors.AddAsync(instructor); knownInstructors[instructor.Email] = instructor; }
             instructorsImported++;
         }
 
@@ -244,19 +427,30 @@ public sealed class ScheduleImportService(
             roomsImported++;
         }
 
-        var availableBlocks = (await blockConfigurations.GetOrCreateAsync(batch.Semester)).Blocks;
         var availabilitySaved = 0;
         foreach (var availability in batch.InstructorAvailability)
         {
-            if (!knownInstructors.Values.Any(x => x.Id == availability.InstructorId))
-            { errors.Add(new("Error", "InstructorAvailability", 0, $"Unknown instructor ID {availability.InstructorId}.")); continue; }
-            if (availability.AvailableBlocks.Count == 0 || availability.AvailableBlocks.Any(selection => !IsApprovedAvailability(selection, availableBlocks)))
-            { errors.Add(new("Error", "InstructorAvailability", 0, $"Availability for {availability.InstructorId} contains an empty or disabled block.")); continue; }
-            availability.Semester = batch.Semester;
-            await instructorAvailability.SaveAsync(availability);
+            var email = NormalizeEmail(availability.InstructorEmail);
+            Instructor? instructor = null;
+            if (!string.IsNullOrWhiteSpace(email)) knownInstructors.TryGetValue(email, out instructor);
+            instructor ??= existingInstructors.Concat(batch.Instructors).FirstOrDefault(item => item.Id == availability.InstructorId);
+            if (instructor is null) continue;
+            await instructorAvailability.SaveAsync(new InstructorSemesterAvailability { InstructorId = instructor.Id, Semester = batch.Semester, AvailableBlocks = availability.AvailableBlocks });
             availabilitySaved++;
         }
-        return new(coursesImported, instructorsImported, roomsImported, availabilitySaved, warnings, errors);
+        foreach (var lab in batch.Labs)
+        {
+            var existing = existingLabs.FirstOrDefault(item => item.Id == lab.Id || LabMatchKey(item) == LabMatchKey(lab) || (!string.IsNullOrWhiteSpace(item.CourseCode) && !string.IsNullOrWhiteSpace(item.LabSection) && LabMatchKey(item.CourseCode, item.LabSection) == LabMatchKey(lab)));
+            if (existing is null) { await laboratories.AddAsync(lab); existingLabs.Add(lab); }
+            else { lab.Id = existing.Id; await laboratories.UpdateAsync(lab); }
+        }
+        foreach (var constraint in batch.Constraints)
+        {
+            var existing = existingConstraints.FirstOrDefault(item => item.Id == constraint.Id || Normalize(item.Name) == Normalize(constraint.Name));
+            if (existing is null) { await constraints.AddAsync(constraint); existingConstraints.Add(constraint); }
+            else { constraint.Id = existing.Id; await constraints.UpdateAsync(constraint); }
+        }
+        return new(coursesImported, instructorsImported, roomsImported, availabilitySaved, warnings, errors, batch.Labs.Count, batch.Constraints.Count);
     }
 
     private static bool IsApprovedAvailability(string value, List<UniversityScheduleBlock> blocks)
@@ -287,33 +481,53 @@ public sealed class ScheduleImportService(
     private static bool HasColumns(ImportTable table, List<ScheduleImportIssue> errors, params string[] required)
     {
         var headers = table.Headers.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missing = required.Where(column => !HeaderAliases(column).Any(headers.Contains)).ToList();
+        var missing = required.Where(column => !HeaderAliases(column).Select(Normalize).Any(headers.Contains)).ToList();
         if (missing.Count == 0) return true;
-        errors.Add(new("Error", table.Name, 1, $"Missing required column(s): {string.Join(", ", missing)}."));
+        errors.Add(new("Error", table.Name, 1, $"Missing required column(s): {string.Join(", ", missing)}.", string.Join(", ", missing)));
         return false;
     }
 
-    private static IEnumerable<string> HeaderAliases(string header) => header switch
+    private static bool HasAnyColumns(ImportTable table, params string[] possibleColumns)
     {
-        "CourseCode" => ["coursecode", "code"],
-        "CourseTitle" => ["coursetitle", "title", "coursename"],
-        "PredictedEnrollment" => ["predictedenrollment", "enrollment", "predictedstudents"],
-        "InstructorName" => ["instructorname", "instructor", "name"],
-        "RoomNumber" => ["roomnumber", "room"],
-        "TimeBlock" => ["timeblock", "block", "time"],
-        "RoomType" => ["roomtype", "type"],
-        "MaximumCourseLoad" => ["maximumcourseload", "maxload"],
-        _ => [Normalize(header)]
-    };
+        var headers = table.Headers.Select(Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return possibleColumns.SelectMany(HeaderAliases).Select(Normalize).Any(headers.Contains);
+    }
+
+    private static IEnumerable<string> HeaderAliases(string header)
+    {
+        var normalized = Normalize(header);
+        return normalized switch
+        {
+            "coursecode" or "course" or "code" => ["coursecode", "course", "code", "coursenumber", "catalognumber"],
+            "coursetitle" or "title" or "coursename" => ["coursetitle", "title", "coursename"],
+            "instructoremail" or "email" => ["instructoremail", "email", "emailaddress", "instructoremailaddress"],
+            "instructorname" or "name" => ["instructorname", "name", "fullname", "instructor", "constraintname", "constraint"],
+            "constraintname" => ["constraintname", "name", "constraint"],
+            "roomnumber" or "room" => ["roomnumber", "room", "roomid", "classroom", "facility"],
+            "semester" or "term" => ["semester", "term", "academicterm"],
+            "timeblock" or "time" or "block" => ["timeblock", "time", "block", "classtime"],
+            "day" or "days" => ["day", "days", "meetingday", "meetingdays"],
+            "maximumcourseload" or "maxload" => ["maximumcourseload", "maxload", "maximumload", "courseload"],
+            "label" or "blocklabel" => ["label", "blocklabel", "displayname"],
+            "roomtype" or "type" => ["roomtype", "type", "facilitytype"],
+            "credits" or "credithours" => ["credits", "credithours"],
+            "predictedenrollment" or "enrollment" => ["predictedenrollment", "enrollment", "predictedstudents"],
+            _ => [normalized]
+        };
+    }
 
     private static string Get(Dictionary<string, string> row, params string[] headers)
     {
         foreach (var header in headers)
-            if (row.TryGetValue(Normalize(header), out var value)) return value.Trim();
+            foreach (var alias in HeaderAliases(header))
+                if (row.TryGetValue(Normalize(alias), out var value)) return value.Trim();
         return "";
     }
 
     private static string Normalize(string value) => Regex.Replace(value ?? "", "[^A-Za-z0-9]", "").ToLowerInvariant();
+    private static string NormalizeEmail(string value) => (value ?? "").Trim().ToLowerInvariant();
+    private static string LabMatchKey(Laboratory lab) => !string.IsNullOrWhiteSpace(lab.LabId) ? $"id:{Normalize(lab.LabId)}" : LabMatchKey(lab.CourseCode, lab.LabSection);
+    private static string LabMatchKey(string courseCode, string section) => $"course:{Normalize(courseCode)}:section:{Normalize(section)}";
     private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static List<string> SplitList(string value) => value.Split([';', '|', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     private static bool TryInt(string value, out int number) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
@@ -339,6 +553,9 @@ public sealed class ScheduleImportService(
     private static string ClassifyName(string name)
     {
         var normalized = Normalize(name);
+        if (normalized.Contains("universityblock")) return "UniversityBlocks";
+        if (normalized.Contains("constraint")) return "Constraints";
+        if (normalized is "labs" or "laboratories" || normalized.Contains("laboratory")) return "Labs";
         if (normalized.Contains("instructoravailability")) return "InstructorAvailability";
         if (normalized.Contains("roomavailability")) return "RoomAvailability";
         if (normalized.Contains("instructor")) return "Instructors";
@@ -351,11 +568,18 @@ public sealed class ScheduleImportService(
     {
         var normalized = headers.Select(Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var hasTime = normalized.Contains("timeblock") || normalized.Contains("time") || normalized.Contains("block");
-        if ((normalized.Contains("instructorname") || normalized.Contains("instructor")) && normalized.Contains("day") && hasTime) return "InstructorAvailability";
-        if ((normalized.Contains("roomnumber") || normalized.Contains("room")) && normalized.Contains("day") && hasTime) return "RoomAvailability";
-        if (normalized.Contains("coursecode")) return "Courses";
-        if (normalized.Contains("roomnumber") && normalized.Contains("capacity")) return "Rooms";
-        if (normalized.Contains("name") && (normalized.Contains("qualifiedcourses") || normalized.Contains("maximumcourseload"))) return "Instructors";
+        if ((normalized.Contains("labid") || normalized.Contains("labsection")) && (normalized.Contains("coursecode") || normalized.Contains("labid"))) return "Labs";
+        if (normalized.Contains("constraintname") || (normalized.Contains("description") && normalized.Contains("priority") && normalized.Contains("enabled"))) return "Constraints";
+        if (normalized.Contains("category") && normalized.Contains("label") && (normalized.Contains("timeblock") || normalized.Contains("block"))) return "UniversityBlocks";
+        var hasDay = normalized.Contains("day") || normalized.Contains("days") || normalized.Contains("meetingday") || normalized.Contains("meetingdays");
+        var hasInstructor = new[] { "instructoremail", "email", "emailaddress", "instructoremailaddress", "instructorname", "fullname", "name", "instructor" }.Any(normalized.Contains);
+        var hasRoom = new[] { "roomnumber", "room", "roomid", "classroom", "facility" }.Any(normalized.Contains);
+        if (hasInstructor && hasDay && hasTime) return "InstructorAvailability";
+        if (hasRoom && hasDay && hasTime) return "RoomAvailability";
+        if (new[] { "coursecode", "course", "code", "coursenumber", "catalognumber" }.Any(normalized.Contains)) return "Courses";
+        if (hasRoom && normalized.Contains("capacity")) return "Rooms";
+        if ((normalized.Contains("instructoremail") || normalized.Contains("email") || normalized.Contains("emailaddress")) && (normalized.Contains("instructorname") || normalized.Contains("name") || normalized.Contains("fullname") || normalized.Contains("instructor"))) return "Instructors";
+        if ((normalized.Contains("name") || normalized.Contains("fullname") || normalized.Contains("instructor")) && (normalized.Contains("qualifiedcourses") || normalized.Contains("maximumcourseload"))) return "Instructors";
         return "Unknown";
     }
 

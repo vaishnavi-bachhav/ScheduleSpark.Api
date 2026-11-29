@@ -9,7 +9,7 @@ public interface IConflictService { Task<List<string>> ValidateAsync(ScheduleDra
 public interface IDraftService { Task<List<ScheduleDraft>> GetAllAsync(); Task<ScheduleDraft?> GetAsync(string id); Task<ScheduleDraft> SaveAsync(ScheduleDraft draft); Task<bool> DeleteAsync(string id); Task<ScheduleDraft?> DuplicateAsync(string id); Task<List<ScheduleDraftVersion>?> GetVersionsAsync(string id); Task<ScheduleDraft?> RestoreVersionAsync(string id, int versionNumber); }
 public interface IScheduleEditService { Task<(ScheduleDraft? Draft, List<ConflictDetail> Conflicts)> EditSectionAsync(string draftId, string courseCode, EditScheduleSectionRequest request); }
 
-public sealed class PlanningService(IOfferingRepository offerings, IInstructorRepository instructors, IRoomRepository rooms, IConstraintRepository constraints, IScheduleBlockConfigurationRepository blockConfigurations, IInstructorAvailabilityRepository instructorAvailability) : IPlanningService
+public sealed class PlanningService(IOfferingRepository offerings, IInstructorRepository instructors, IRoomRepository rooms, ILaboratoryRepository laboratories, IConstraintRepository constraints, IScheduleBlockConfigurationRepository blockConfigurations, IInstructorAvailabilityRepository instructorAvailability) : IPlanningService
 {
     public async Task<object> GetWorkspaceAsync(string semester)
     {
@@ -28,6 +28,7 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
             Offerings = await offerings.GetBySemesterAsync(semester),
             Instructors = instructorList,
             Rooms = await rooms.GetAllAsync(),
+            Labs = await laboratories.GetAllAsync(),
             Constraints = await constraints.GetEnabledAsync(),
             ScheduleBlocks = scheduleBlocks
         };

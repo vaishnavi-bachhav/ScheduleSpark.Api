@@ -30,6 +30,8 @@ public sealed class CourseOffering : MongoEntity
 public sealed class Instructor : MongoEntity
 {
     public string Name { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string AcademicRank { get; set; } = "";
     public List<string> QualifiedCourses { get; set; } = [];
     public List<string> PreferredCourses { get; set; } = [];
     public List<string> AvailableBlocks { get; set; } = [];
@@ -54,6 +56,15 @@ public sealed class Room : MongoEntity
     public string RoomType { get; set; } = "Lecture";
     public List<string> Equipment { get; set; } = [];
     public List<string> AvailableBlocks { get; set; } = [];
+}
+
+public sealed class Laboratory : MongoEntity
+{
+    public string LabId { get; set; } = "";
+    public string CourseCode { get; set; } = "";
+    public string LabSection { get; set; } = "";
+    public int Capacity { get; set; }
+    public List<string> Equipment { get; set; } = [];
 }
 
 public sealed class SchedulingConstraint : MongoEntity

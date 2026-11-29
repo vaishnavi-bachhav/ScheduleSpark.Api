@@ -4,9 +4,10 @@ using ScheduleSpark.Api.Models;
 
 namespace ScheduleSpark.Api.Repositories;
 
-public interface IOfferingRepository { Task<List<CourseOffering>> GetBySemesterAsync(string semester); Task<CourseOffering?> GetAsync(string id); Task AddAsync(CourseOffering item); }
+public interface IOfferingRepository { Task<List<CourseOffering>> GetBySemesterAsync(string semester); Task<CourseOffering?> GetAsync(string id); Task AddAsync(CourseOffering item); Task UpdateAsync(CourseOffering item); }
 public interface IInstructorRepository { Task<List<Instructor>> GetAllAsync(); Task<Instructor?> GetAsync(string id); Task AddAsync(Instructor item); Task UpdateAsync(Instructor item); Task DeleteAsync(string id); }
 public interface IRoomRepository { Task<List<Room>> GetAllAsync(); Task<Room?> GetAsync(string id); Task AddAsync(Room item); Task UpdateAsync(Room item); Task DeleteAsync(string id); }
+public interface ILaboratoryRepository { Task<List<Laboratory>> GetAllAsync(); Task AddAsync(Laboratory item); Task UpdateAsync(Laboratory item); }
 public interface IConstraintRepository { Task<List<SchedulingConstraint>> GetAllAsync(); Task<List<SchedulingConstraint>> GetEnabledAsync(); Task AddAsync(SchedulingConstraint item); Task UpdateAsync(SchedulingConstraint item); Task DeleteAsync(string id); }
 public interface IScheduleBlockConfigurationRepository { Task<ScheduleBlockConfiguration> GetOrCreateAsync(string semester); Task UpdateAsync(ScheduleBlockConfiguration configuration); }
 public interface IInstructorAvailabilityRepository { Task<List<InstructorSemesterAvailability>> GetBySemesterAsync(string semester); Task<InstructorSemesterAvailability?> GetAsync(string instructorId, string semester); Task SaveAsync(InstructorSemesterAvailability availability); }
@@ -18,6 +19,7 @@ public sealed class OfferingRepository(MongoDbContext db) : IOfferingRepository
     public Task<List<CourseOffering>> GetBySemesterAsync(string semester) => db.Offerings.Find(x => x.Semester == semester).ToListAsync();
     public Task<CourseOffering?> GetAsync(string id) => db.Offerings.Find(x => x.Id == id).FirstOrDefaultAsync();
     public Task AddAsync(CourseOffering item) => db.Offerings.InsertOneAsync(item);
+    public Task UpdateAsync(CourseOffering item) => db.Offerings.ReplaceOneAsync(x => x.Id == item.Id, item);
 }
 public sealed class InstructorRepository(MongoDbContext db) : IInstructorRepository
 {
@@ -34,6 +36,12 @@ public sealed class RoomRepository(MongoDbContext db) : IRoomRepository
     public Task AddAsync(Room item) => db.Rooms.InsertOneAsync(item);
     public Task UpdateAsync(Room item) => db.Rooms.ReplaceOneAsync(x => x.Id == item.Id, item);
     public Task DeleteAsync(string id) => db.Rooms.DeleteOneAsync(x => x.Id == id);
+}
+public sealed class LaboratoryRepository(MongoDbContext db) : ILaboratoryRepository
+{
+    public Task<List<Laboratory>> GetAllAsync() => db.Laboratories.Find(_ => true).ToListAsync();
+    public Task AddAsync(Laboratory item) => db.Laboratories.InsertOneAsync(item);
+    public Task UpdateAsync(Laboratory item) => db.Laboratories.ReplaceOneAsync(x => x.Id == item.Id, item);
 }
 public sealed class ConstraintRepository(MongoDbContext db) : IConstraintRepository
 {
