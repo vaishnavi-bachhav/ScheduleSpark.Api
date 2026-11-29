@@ -7,7 +7,11 @@ namespace ScheduleSpark.Api.Controllers;
 [ApiController, Route("api/schedules")]
 public sealed class SchedulesController(ISchedulingService scheduling, IConflictService conflicts, IDraftService drafts, IScheduleEditService edits) : ControllerBase
 {
-    [HttpPost("generate")] public async Task<ActionResult<ScheduleDraft>> Generate(GenerateDraftRequest request) => Ok(await scheduling.GenerateDraftAsync(request));
+    [HttpPost("generate")] public async Task<ActionResult<ScheduleDraft>> Generate(GenerateDraftRequest request)
+    {
+        try { return Ok(await scheduling.GenerateDraftAsync(request)); }
+        catch (InvalidOperationException e) { return BadRequest(new { message = e.Message }); }
+    }
     [HttpPost("validate")] public async Task<IActionResult> Validate(ValidateDraftRequest request) { var details = await conflicts.ValidateDetailedAsync(request.Draft); return Ok(new { isValid = ScheduleValidation.IsValid(details), errors = details }); }
     [HttpGet("drafts")] public Task<List<ScheduleDraft>> GetDrafts() => drafts.GetAllAsync();
     [HttpGet("drafts/{id}")] public async Task<ActionResult<ScheduleDraft>> GetDraft(string id) { var d = await drafts.GetAsync(id); return d is null ? NotFound() : Ok(d); }

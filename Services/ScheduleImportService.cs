@@ -22,7 +22,9 @@ public sealed class ScheduleImportService(
     ILaboratoryRepository laboratories,
     IConstraintRepository constraints,
     IScheduleBlockConfigurationRepository blockConfigurations,
-    IInstructorAvailabilityRepository instructorAvailability) : IScheduleImportService
+    IInstructorAvailabilityRepository instructorAvailability,
+    IRoomSemesterAvailabilityRepository? roomSemesterAvailability = null,
+    ICourseCatalogRepository? courseCatalog = null) : IScheduleImportService
 {
     private sealed record ImportTable(string Name, List<string> Headers, List<Dictionary<string, string>> Rows);
     private sealed record CourseReference(int Row, string InstructorEmail, string RoomNumber);
@@ -75,8 +77,13 @@ public sealed class ScheduleImportService(
         var existingCourses = await offerings.GetBySemesterAsync(semester);
         var existingInstructors = await instructors.GetAllAsync();
         var existingRooms = await rooms.GetAllAsync();
-        var existingLabs = await laboratories.GetAllAsync();
-        var existingConstraints = await constraints.GetAllAsync();
+        if (roomSemesterAvailability is not null)
+        {
+            var savedRoomAvailability = await roomSemesterAvailability.GetBySemesterAsync(semester);
+            foreach (var room in existingRooms) room.AvailableBlocks = savedRoomAvailability.FirstOrDefault(item => item.RoomId == room.Id)?.AvailableBlocks ?? [];
+        }
+        var existingLabs = await laboratories.GetBySemesterAsync(semester);
+        var existingConstraints = await constraints.GetForSemesterAsync(semester);
         var blockConfiguration = await blockConfigurations.GetOrCreateAsync(semester);
         var existingCourseByCode = existingCourses.GroupBy(x => Normalize(x.CourseCode)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
         var uploadedCourseCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -108,6 +115,8 @@ public sealed class ScheduleImportService(
                 if (!seen.Add(Normalize(code)) || !uploadedCourseCodes.Add(Normalize(code))) { errors.Add(new("Error", table.Name, rowNumber, $"Course code {code} appears more than once in this upload.")); continue; }
                 if (!TryInt(Get(row, "Credits"), out var credits) || credits <= 0 || !TryInt(Get(row, "PredictedEnrollment", "Enrollment"), out var predicted) || predicted < 0)
                 { errors.Add(new("Error", table.Name, rowNumber, "Credits must be a positive whole number and predicted enrollment must be zero or greater.")); continue; }
+                var sectionsText = Get(row, "NumberOfSections", "Sections");
+                if (!string.IsNullOrWhiteSpace(sectionsText) && (!TryInt(sectionsText, out var sections) || sections < 1)) { errors.Add(new("Error", table.Name, rowNumber, "Number of sections must be a positive whole number.")); continue; }
                 var historicalText = Get(row, "HistoricalEnrollment");
                 if (!string.IsNullOrWhiteSpace(historicalText) && (!TryInt(historicalText, out var historical) || historical < 0)) { errors.Add(new("Error", table.Name, rowNumber, "Historical enrollment must be a whole number greater than or equal to zero.")); continue; }
                 if (!TryBool(Get(row, "RequiresLab", "Laboratory"), out var requiresLab)) { errors.Add(new("Error", table.Name, rowNumber, "RequiresLab must be true/false, yes/no, or 1/0.")); continue; }
@@ -115,6 +124,7 @@ public sealed class ScheduleImportService(
                 {
                 CourseCode = code.Trim(), CourseTitle = title.Trim(), Semester = semester, Credits = credits,
                     HistoricalEnrollment = int.TryParse(historicalText, out var parsedHistorical) ? parsedHistorical : 0,
+                    NumberOfSections = string.IsNullOrWhiteSpace(sectionsText) ? 1 : int.Parse(sectionsText, CultureInfo.InvariantCulture),
                     PredictedEnrollment = predicted, RequiresLab = requiresLab,
                     RequiredEquipment = SplitList(Get(row, "RequiredEquipment", "Equipment")),
                     CrossListedWith = NullIfEmpty(Get(row, "CrossListedWith")), CoLocationGroup = NullIfEmpty(Get(row, "CoLocationGroup"))
@@ -204,7 +214,7 @@ public sealed class ScheduleImportService(
                 var capacityText = Get(row, "Capacity");
                 if (!string.IsNullOrWhiteSpace(capacityText) && (!TryInt(capacityText, out var labCapacity) || labCapacity < 0))
                 { errors.Add(new("Error", table.Name, rowNumber, "Lab capacity must be a whole number greater than or equal to zero.")); continue; }
-                var lab = new Laboratory { LabId = labId, CourseCode = courseCode, LabSection = section, Capacity = string.IsNullOrWhiteSpace(capacityText) ? 0 : int.Parse(capacityText, CultureInfo.InvariantCulture), Equipment = SplitList(Get(row, "Equipment", "RequiredEquipment")) };
+                var lab = new Laboratory { Semester = semester, LabId = labId, CourseCode = courseCode, LabSection = section, Capacity = string.IsNullOrWhiteSpace(capacityText) ? 0 : int.Parse(capacityText, CultureInfo.InvariantCulture), Equipment = SplitList(Get(row, "Equipment", "RequiredEquipment")) };
                 if (labKeys.TryGetValue(matchKey, out var existingLab)) lab.Id = existingLab.Id;
                 batch.Labs.Add(lab);
             }
@@ -227,7 +237,7 @@ public sealed class ScheduleImportService(
                 { errors.Add(new("Error", table.Name, rowNumber, "Priority must be a positive whole number.")); continue; }
                 if (!TryBool(Get(row, "Enabled"), out var enabled))
                 { errors.Add(new("Error", table.Name, rowNumber, "Enabled must be true/false, yes/no, or 1/0.")); continue; }
-                var constraint = new SchedulingConstraint { Name = name, Description = Get(row, "Description").Trim(), Type = NullIfEmpty(Get(row, "Type", "ConstraintType")) ?? "Required", Priority = string.IsNullOrWhiteSpace(priorityText) ? 1 : int.Parse(priorityText, CultureInfo.InvariantCulture), Enabled = enabled, Source = NullIfEmpty(Get(row, "Source")) ?? "Department rule" };
+                var constraint = new SchedulingConstraint { Semester = semester, Name = name, Description = Get(row, "Description").Trim(), Type = NullIfEmpty(Get(row, "Type", "ConstraintType")) ?? "Required", Priority = string.IsNullOrWhiteSpace(priorityText) ? 1 : int.Parse(priorityText, CultureInfo.InvariantCulture), Enabled = enabled, Source = NullIfEmpty(Get(row, "Source")) ?? "Department rule" };
                 if (constraintKeys.TryGetValue(Normalize(name), out var existingConstraint)) constraint.Id = existingConstraint.Id;
                 batch.Constraints.Add(constraint);
             }
@@ -345,7 +355,7 @@ public sealed class ScheduleImportService(
         var knownCodes = existingCourses.GroupBy(x => Normalize(x.CourseCode)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
         var importCourseCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var course in batch.Courses)
-            if (string.IsNullOrWhiteSpace(course.CourseCode) || string.IsNullOrWhiteSpace(course.CourseTitle) || !importCourseCodes.Add(Normalize(course.CourseCode)))
+            if (string.IsNullOrWhiteSpace(course.CourseCode) || string.IsNullOrWhiteSpace(course.CourseTitle) || course.NumberOfSections < 1 || !importCourseCodes.Add(Normalize(course.CourseCode)))
                 errors.Add(new("Error", "Courses", 0, $"Course {course.CourseCode} is incomplete or duplicated in this import."));
 
         var existingInstructors = await instructors.GetAllAsync();
@@ -378,19 +388,21 @@ public sealed class ScheduleImportService(
             if (availability.AvailableBlocks.Count == 0 || availability.AvailableBlocks.Any(selection => !IsApprovedAvailability(selection, availableBlocks)))
                 errors.Add(new("Error", "InstructorAvailability", 0, "Instructor availability contains an empty or disabled block."));
         var knownLabKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var existingLabs = await laboratories.GetAllAsync();
+        var existingLabs = await laboratories.GetBySemesterAsync(batch.Semester);
         foreach (var lab in batch.Labs)
         {
+            lab.Semester = batch.Semester;
             var key = LabMatchKey(lab);
             if ((string.IsNullOrWhiteSpace(lab.LabId) && (string.IsNullOrWhiteSpace(lab.CourseCode) || string.IsNullOrWhiteSpace(lab.LabSection))) || lab.Capacity < 0 || !knownLabKeys.Add(key))
                 errors.Add(new("Error", "Labs", 0, "Each lab needs a unique LabId or CourseCode and LabSection, with non-negative capacity."));
             else if (existingLabs.FirstOrDefault(item => LabMatchKey(item) == key || (!string.IsNullOrWhiteSpace(item.CourseCode) && !string.IsNullOrWhiteSpace(item.LabSection) && LabMatchKey(item.CourseCode, item.LabSection) == key) || (!string.IsNullOrWhiteSpace(lab.LabId) && Normalize(item.LabId) == Normalize(lab.LabId))) is { } existingLab)
                 lab.Id = existingLab.Id;
         }
-        var existingConstraints = await constraints.GetAllAsync();
+        var existingConstraints = await constraints.GetForSemesterAsync(batch.Semester);
         var constraintNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var constraint in batch.Constraints)
         {
+            constraint.Semester = batch.Semester;
             if (string.IsNullOrWhiteSpace(constraint.Name) || constraint.Priority < 1 || !constraintNames.Add(Normalize(constraint.Name)))
                 errors.Add(new("Error", "Constraints", 0, "Constraint names must be present and unique, and priority must be positive."));
             else if (existingConstraints.FirstOrDefault(item => Normalize(item.Name) == Normalize(constraint.Name)) is { } existingConstraint)
@@ -402,6 +414,16 @@ public sealed class ScheduleImportService(
         foreach (var course in batch.Courses)
         {
             course.Semester = batch.Semester;
+            if (courseCatalog is not null)
+            {
+                var catalogEntry = await courseCatalog.GetByCourseCodeAsync(course.CourseCode);
+                if (catalogEntry is null)
+                {
+                    catalogEntry = new CourseCatalogEntry { CourseCode = course.CourseCode, CourseTitle = course.CourseTitle, ProgramLevel = course.ProgramLevel, Credits = course.Credits, RequiresLab = course.RequiresLab, RequiredEquipment = [.. course.RequiredEquipment] };
+                    await courseCatalog.AddAsync(catalogEntry);
+                }
+                course.CatalogCourseId = catalogEntry.Id;
+            }
             if (knownCodes.TryGetValue(Normalize(course.CourseCode), out var existingCourse)) { course.Id = existingCourse.Id; await offerings.UpdateAsync(course); }
             else { await offerings.AddAsync(course); knownCodes[Normalize(course.CourseCode)] = course; }
             coursesImported++;
@@ -422,8 +444,10 @@ public sealed class ScheduleImportService(
         foreach (var room in batch.Rooms)
         {
             if (string.IsNullOrWhiteSpace(room.RoomNumber) || room.Capacity <= 0 || string.IsNullOrWhiteSpace(room.RoomType)) { errors.Add(new("Error", "Rooms", 0, $"Room {room.RoomNumber} is incomplete and was not imported.")); continue; }
-            if (knownRooms.TryGetValue(Normalize(room.RoomNumber), out var current)) { room.Id = current.Id; await rooms.UpdateAsync(room); }
-            else { await rooms.AddAsync(room); knownRooms[Normalize(room.RoomNumber)] = room; }
+            if (knownRooms.TryGetValue(Normalize(room.RoomNumber), out var current)) { room.Id = current.Id; var sharedRoom = new Room { Id = room.Id, RoomNumber = room.RoomNumber, Building = room.Building, Capacity = room.Capacity, RoomType = room.RoomType, Equipment = [.. room.Equipment], AvailableBlocks = [] }; await rooms.UpdateAsync(sharedRoom); }
+            else { room.Id = string.IsNullOrWhiteSpace(room.Id) ? MongoDB.Bson.ObjectId.GenerateNewId().ToString() : room.Id; var sharedRoom = new Room { Id = room.Id, RoomNumber = room.RoomNumber, Building = room.Building, Capacity = room.Capacity, RoomType = room.RoomType, Equipment = [.. room.Equipment], AvailableBlocks = [] }; await rooms.AddAsync(sharedRoom); knownRooms[Normalize(room.RoomNumber)] = sharedRoom; }
+            if (roomSemesterAvailability is not null)
+                await roomSemesterAvailability.SaveAsync(new RoomSemesterAvailability { RoomId = room.Id, Semester = batch.Semester, AvailableBlocks = [.. room.AvailableBlocks] });
             roomsImported++;
         }
 

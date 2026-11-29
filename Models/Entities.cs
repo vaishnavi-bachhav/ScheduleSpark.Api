@@ -9,8 +9,26 @@ public abstract class MongoEntity
     public string Id { get; set; } = ObjectId.GenerateNewId().ToString();
 }
 
+public sealed class AcademicSemester : MongoEntity
+{
+    public string Name { get; set; } = "";
+    public string Term { get; set; } = "";
+    public int Year { get; set; }
+    public DateTime? StartDate { get; set; }
+    public DateTime? EndDate { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+public sealed class RoomSemesterAvailability : MongoEntity
+{
+    public string RoomId { get; set; } = "";
+    public string Semester { get; set; } = "";
+    public List<string> AvailableBlocks { get; set; } = [];
+}
+
 public sealed class CourseOffering : MongoEntity
 {
+    public string CatalogCourseId { get; set; } = "";
     public string CourseCode { get; set; } = "";
     public string CourseTitle { get; set; } = "";
     public string Semester { get; set; } = "Fall 2026";
@@ -19,12 +37,23 @@ public sealed class CourseOffering : MongoEntity
     public int Credits { get; set; }
     public int HistoricalEnrollment { get; set; }
     public int PredictedEnrollment { get; set; }
+    public int NumberOfSections { get; set; } = 1;
     public bool RequiresLab { get; set; }
     public bool IsActive { get; set; } = true;
 
     public List<string> RequiredEquipment { get; set; } = [];
     public string? CrossListedWith { get; set; }
     public string? CoLocationGroup { get; set; }
+}
+
+public sealed class CourseCatalogEntry : MongoEntity
+{
+    public string CourseCode { get; set; } = "";
+    public string CourseTitle { get; set; } = "";
+    public string ProgramLevel { get; set; } = "Graduate";
+    public int Credits { get; set; }
+    public bool RequiresLab { get; set; }
+    public List<string> RequiredEquipment { get; set; } = [];
 }
 
 public sealed class Instructor : MongoEntity
@@ -40,6 +69,14 @@ public sealed class Instructor : MongoEntity
     public bool PrefersBackToBack { get; set; }
     [BsonIgnore]
     public List<string>? SemesterAvailableBlocks { get; set; }
+    [BsonIgnore]
+    public int? SemesterMaximumCourseLoad { get; set; }
+    [BsonIgnore]
+    public List<string>? SemesterPreferredCourses { get; set; }
+    [BsonIgnore]
+    public List<string>? SemesterPreferredDays { get; set; }
+    [BsonIgnore]
+    public List<string>? SemesterPreferredTimeBlocks { get; set; }
 }
 
 public sealed class InstructorSemesterAvailability : MongoEntity
@@ -47,6 +84,10 @@ public sealed class InstructorSemesterAvailability : MongoEntity
     public string InstructorId { get; set; } = "";
     public string Semester { get; set; } = "";
     public List<string> AvailableBlocks { get; set; } = [];
+    public int? MaximumCourseLoad { get; set; }
+    public List<string> PreferredCourses { get; set; } = [];
+    public List<string> PreferredDays { get; set; } = [];
+    public List<string> PreferredTimeBlocks { get; set; } = [];
 }
 
 public sealed class Room : MongoEntity
@@ -61,6 +102,7 @@ public sealed class Room : MongoEntity
 
 public sealed class Laboratory : MongoEntity
 {
+    public string Semester { get; set; } = "";
     public string LabId { get; set; } = "";
     public string CourseCode { get; set; } = "";
     public string LabSection { get; set; } = "";
@@ -70,6 +112,7 @@ public sealed class Laboratory : MongoEntity
 
 public sealed class SchedulingConstraint : MongoEntity
 {
+    public string Semester { get; set; } = "";
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
     public string Type { get; set; } = "Required";
@@ -114,6 +157,7 @@ public sealed class ScheduledSection
 {
     public string CourseOfferingId { get; set; } = "";
     public string CourseCode { get; set; } = "";
+    public int SectionNumber { get; set; } = 1;
     public string InstructorId { get; set; } = "";
     public string InstructorName { get; set; } = "";
     public string RoomId { get; set; } = "";

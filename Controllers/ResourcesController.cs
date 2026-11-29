@@ -17,7 +17,7 @@ public sealed class ResourcesController(IInstructorRepository instructors, IRoom
     [HttpGet("rooms/{id}")] public async Task<ActionResult<Room>> GetRoom(string id) { var item = await rooms.GetAsync(id); return item is null ? NotFound() : Ok(item); }
     [HttpPut("rooms/{id}")] public async Task<IActionResult> UpdateRoom(string id, Room item) { item.Id = id; if (await rooms.GetAsync(id) is null) return NotFound(); await rooms.UpdateAsync(item); return NoContent(); }
     [HttpDelete("rooms/{id}")] public async Task<IActionResult> DeleteRoom(string id) { await rooms.DeleteAsync(id); return NoContent(); }
-    [HttpGet("constraints")] public Task<List<SchedulingConstraint>> GetConstraints() => constraints.GetAllAsync();
+    [HttpGet("constraints")] public Task<List<SchedulingConstraint>> GetConstraints([FromQuery] string? semester = null) => string.IsNullOrWhiteSpace(semester) ? constraints.GetAllAsync() : constraints.GetForSemesterAsync(semester);
     [HttpPost("constraints")] public async Task<ActionResult<SchedulingConstraint>> AddConstraint(SchedulingConstraint item) { await constraints.AddAsync(item); return Created($"/api/constraints/{item.Id}", item); }
     [HttpPut("constraints/{id}")] public async Task<IActionResult> UpdateConstraint(string id, SchedulingConstraint item) { item.Id = id; await constraints.UpdateAsync(item); return NoContent(); }
     [HttpDelete("constraints/{id}")] public async Task<IActionResult> DeleteConstraint(string id) { await constraints.DeleteAsync(id); return NoContent(); }

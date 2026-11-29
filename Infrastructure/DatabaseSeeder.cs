@@ -8,10 +8,16 @@ public sealed class DatabaseSeeder(MongoDbContext db)
     public async Task SeedAsync()
     {
         await SeedCourseOfferingsAsync();
+        await SeedCourseCatalogAsync();
 
         await SeedInstructorsAsync();
 
         await SeedRoomsAsync();
+        await SeedSemesterRecordsAsync();
+        await db.Semesters.Indexes.CreateOneAsync(new CreateIndexModel<AcademicSemester>(
+            Builders<AcademicSemester>.IndexKeys.Ascending(item => item.Name), new CreateIndexOptions { Unique = true }));
+        await db.CourseCatalog.Indexes.CreateOneAsync(new CreateIndexModel<CourseCatalogEntry>(
+            Builders<CourseCatalogEntry>.IndexKeys.Ascending(item => item.CourseCode), new CreateIndexOptions { Unique = true }));
         var existingConstraints = await db.Constraints.Find(FilterDefinition<SchedulingConstraint>.Empty).ToListAsync();
         var legacyConstraintNames = new[]
         {
@@ -46,6 +52,93 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             .ToList();
         if (missingConstraints.Count > 0)
             await db.Constraints.InsertManyAsync(missingConstraints);
+        var sharedConstraints = await db.Constraints.Find(x => x.Semester == "").ToListAsync();
+        var semesters = await db.Semesters.Find(_ => true).ToListAsync();
+        foreach (var semester in semesters)
+        {
+            if (await db.Constraints.Find(x => x.Semester == semester.Name).AnyAsync()) continue;
+            var semesterConstraints = sharedConstraints.Select(item => new SchedulingConstraint
+            {
+                Semester = semester.Name, Name = item.Name, Description = item.Description, Type = item.Type,
+                Priority = item.Priority, Enabled = item.Enabled, Source = item.Source
+            }).ToList();
+            if (semesterConstraints.Count > 0) await db.Constraints.InsertManyAsync(semesterConstraints);
+        }
+    }
+
+    private async Task SeedCourseCatalogAsync()
+    {
+        var offerings = await db.Offerings.Find(_ => true).ToListAsync();
+        var catalog = await db.CourseCatalog.Find(_ => true).ToListAsync();
+        var knownCodes = catalog.Select(item => item.CourseCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var missing = offerings.Where(item => knownCodes.Add(item.CourseCode)).GroupBy(item => item.CourseCode, StringComparer.OrdinalIgnoreCase).Select(group => group.First())
+            .Select(item => new CourseCatalogEntry { CourseCode = item.CourseCode, CourseTitle = item.CourseTitle, ProgramLevel = item.ProgramLevel, Credits = item.Credits, RequiresLab = item.RequiresLab, RequiredEquipment = [.. item.RequiredEquipment] }).ToList();
+        if (missing.Count > 0) await db.CourseCatalog.InsertManyAsync(missing);
+        catalog = await db.CourseCatalog.Find(_ => true).ToListAsync();
+        foreach (var offering in offerings)
+        {
+            var master = catalog.FirstOrDefault(item => item.CourseCode.Equals(offering.CourseCode, StringComparison.OrdinalIgnoreCase));
+            if (master is null || offering.CatalogCourseId == master.Id) continue;
+            offering.CatalogCourseId = master.Id;
+            await db.Offerings.ReplaceOneAsync(item => item.Id == offering.Id, offering);
+        }
+    }
+
+    private async Task SeedSemesterRecordsAsync()
+    {
+        var offerings = await db.Offerings.Find(_ => true).ToListAsync();
+        foreach (var semesterName in offerings.Select(item => item.Semester).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (await db.Semesters.Find(item => item.Name == semesterName).AnyAsync()) continue;
+            var parts = semesterName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2 || !int.TryParse(parts[1], out var year)) continue;
+            await db.Semesters.InsertOneAsync(new AcademicSemester { Name = semesterName, Term = parts[0], Year = year });
+        }
+
+        var rooms = await db.Rooms.Find(_ => true).ToListAsync();
+        var instructors = await db.Instructors.Find(_ => true).ToListAsync();
+        var legacyLabs = await db.Laboratories.Find(item => item.Semester == "").ToListAsync();
+        foreach (var legacyLab in legacyLabs)
+        {
+            var targetSemesters = offerings.Where(item => item.CourseCode.Equals(legacyLab.CourseCode, StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Semester).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var semesterName in targetSemesters)
+            {
+                var existing = await db.Laboratories.Find(item => item.Semester == semesterName && item.LabId == legacyLab.LabId && item.CourseCode == legacyLab.CourseCode && item.LabSection == legacyLab.LabSection).AnyAsync();
+                if (existing) continue;
+                await db.Laboratories.InsertOneAsync(new Laboratory
+                {
+                    Semester = semesterName, LabId = legacyLab.LabId, CourseCode = legacyLab.CourseCode,
+                    LabSection = legacyLab.LabSection, Capacity = legacyLab.Capacity, Equipment = [.. legacyLab.Equipment]
+                });
+            }
+            await db.Laboratories.DeleteOneAsync(item => item.Id == legacyLab.Id);
+        }
+        foreach (var semesterName in offerings.Select(item => item.Semester).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!await db.RoomSemesterAvailabilities.Find(item => item.Semester == semesterName).AnyAsync())
+            {
+                var records = rooms.Where(room => room.AvailableBlocks.Count > 0).Select(room => new RoomSemesterAvailability
+                {
+                    RoomId = room.Id,
+                    Semester = semesterName,
+                    AvailableBlocks = [.. room.AvailableBlocks]
+                }).ToList();
+                if (records.Count > 0) await db.RoomSemesterAvailabilities.InsertManyAsync(records);
+            }
+
+            if (await db.InstructorSemesterAvailabilities.Find(item => item.Semester == semesterName).AnyAsync()) continue;
+            var instructorAvailability = instructors.Where(item => item.AvailableBlocks.Count > 0).Select(item => new InstructorSemesterAvailability
+            {
+                InstructorId = item.Id,
+                Semester = semesterName,
+                AvailableBlocks = [.. item.AvailableBlocks],
+                MaximumCourseLoad = item.MaximumCourseLoad,
+                PreferredCourses = [.. item.PreferredCourses],
+                PreferredTimeBlocks = [.. item.PreferredTimeBlocks]
+            }).ToList();
+            if (instructorAvailability.Count > 0) await db.InstructorSemesterAvailabilities.InsertManyAsync(instructorAvailability);
+        }
     }
 
     private async Task SeedCourseOfferingsAsync()
@@ -401,6 +494,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
             if (existing is null)
             {
+                if (await db.CourseCatalog.Find(item => item.CourseCode == course.CourseCode).AnyAsync()) continue;
                 await db.Offerings.InsertOneAsync(course);
             }
         }
