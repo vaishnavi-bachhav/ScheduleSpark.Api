@@ -153,7 +153,9 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
             foreach (var instructor in instructorCandidates)
             {
                 var availableBlocks = semesterInstructorAvailability.FirstOrDefault(item => item.InstructorId == instructor.Id)?.AvailableBlocks ?? instructor.AvailableBlocks;
-                foreach (var instructorBlock in availableBlocks)
+                foreach (var instructorBlock in availableBlocks
+                    .OrderByDescending(block => SchedulingAvailability.TryParse(block, out var day, out var timeBlock)
+                        && instructor.PreferredTimeBlocks.Any(preferred => SchedulingAvailability.Matches(preferred, day, timeBlock))))
                 {
                     if (!SchedulingAvailability.TryParse(instructorBlock, out var day, out var timeBlock)) continue;
                     timeBlock = SchedulingAvailability.CanonicalTimeBlock(timeBlock);
@@ -207,8 +209,8 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
         }
         var validationErrors = await conflicts.ValidateDetailedAsync(draft);
 
-        draft.RequiredViolationCount = validationErrors.Count;
-        draft.Status = validationErrors.Count == 0
+        draft.RequiredViolationCount = ScheduleValidation.RequiredViolationCount(validationErrors);
+        draft.Status = !ScheduleValidation.HasRequiredViolations(validationErrors)
             ? "Valid"
             : "Needs Review";
 
@@ -292,6 +294,24 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
                     if (missingEquipment.Count > 0) conflicts.Add(new ConflictDetail { Code = "ROOM_EQUIPMENT_MISSING", CourseCode = section.CourseCode, Category = "Room equipment", Message = $"{section.CourseCode} has no suitable room with the required equipment: {string.Join(", ", missingEquipment)}.", SuggestedAction = "Add a room with the required equipment or update the course requirements." });
                 }
             }
+            if (instructor is not null && course is not null && (instructor.PreferredCourses.Count > 0 || instructor.PreferredTimeBlocks.Count > 0))
+            {
+                var prefersCourse = instructor.PreferredCourses.Contains(course.CourseCode, StringComparer.OrdinalIgnoreCase);
+                var prefersTime = instructor.PreferredTimeBlocks.Any(block => SchedulingAvailability.Matches(block, section.Day, section.TimeBlock));
+                var preferenceNotes = new List<string>();
+                if (instructor.PreferredCourses.Count > 0 && !prefersCourse) preferenceNotes.Add($"{instructor.Name} does not list {course.CourseCode} as a preferred course");
+                if (instructor.PreferredTimeBlocks.Count > 0 && !prefersTime) preferenceNotes.Add($"{section.Day} {section.TimeBlock} is not a preferred teaching block for {instructor.Name}");
+                if (preferenceNotes.Count > 0)
+                    conflicts.Add(new ConflictDetail
+                    {
+                        Code = "INSTRUCTOR_PREFERENCE",
+                        Severity = "Preference",
+                        CourseCode = section.CourseCode,
+                        Category = "Instructor preference",
+                        Message = $"Preference warning: {string.Join("; ", preferenceNotes)}.",
+                        SuggestedAction = "The scheduler may save this assignment, or choose a preferred course or time block."
+                    });
+            }
         }
         foreach (var group in draft.Sections.Where(x => x.InstructorId != "" && !x.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase)).GroupBy(x => new { x.InstructorId, x.Day, x.TimeBlock }))
         {
@@ -310,6 +330,17 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
         }
         return conflicts;
     }
+}
+
+public static class ScheduleValidation
+{
+    public static bool HasRequiredViolations(IEnumerable<ConflictDetail> details) =>
+        details.Any(item => !item.Severity.Equals("Preference", StringComparison.OrdinalIgnoreCase));
+
+    public static int RequiredViolationCount(IEnumerable<ConflictDetail> details) =>
+        details.Count(item => !item.Severity.Equals("Preference", StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsValid(IEnumerable<ConflictDetail> details) => !HasRequiredViolations(details);
 }
 
 internal static class SchedulingAvailability
@@ -501,8 +532,8 @@ public sealed class ScheduleEditService(IDraftService drafts, IConflictService c
         section.TimeBlock = request.TimeBlock;
 
         var details = await conflicts.ValidateDetailedAsync(draft);
-        draft.RequiredViolationCount = details.Count;
-        draft.Status = details.Count == 0 ? "Valid" : "Needs Review";
+        draft.RequiredViolationCount = ScheduleValidation.RequiredViolationCount(details);
+        draft.Status = ScheduleValidation.HasRequiredViolations(details) ? "Needs Review" : "Valid";
         var savedDraft = await drafts.SaveAsync(draft);
         return (savedDraft, details);
     }

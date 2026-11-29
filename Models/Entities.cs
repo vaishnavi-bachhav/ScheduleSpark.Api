@@ -34,6 +34,7 @@ public sealed class Instructor : MongoEntity
     public string AcademicRank { get; set; } = "";
     public List<string> QualifiedCourses { get; set; } = [];
     public List<string> PreferredCourses { get; set; } = [];
+    public List<string> PreferredTimeBlocks { get; set; } = [];
     public List<string> AvailableBlocks { get; set; } = [];
     public int MaximumCourseLoad { get; set; } = 2;
     public bool PrefersBackToBack { get; set; }

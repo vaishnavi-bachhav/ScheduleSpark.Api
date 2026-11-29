@@ -147,7 +147,7 @@ public sealed class ScheduleImportService(
                 var instructor = new Instructor
                 {
                     Email = email, Name = name.Trim(), AcademicRank = Get(row, "AcademicRank", "Rank").Trim(), QualifiedCourses = SplitList(Get(row, "QualifiedCourses")),
-                    PreferredCourses = SplitList(Get(row, "PreferredCourses")),
+                    PreferredCourses = SplitList(Get(row, "PreferredCourses")), PreferredTimeBlocks = SplitList(Get(row, "PreferredTimeBlocks", "PreferredBlocks")),
                     MaximumCourseLoad = string.IsNullOrWhiteSpace(maxText) ? 2 : int.Parse(maxText, CultureInfo.InvariantCulture),
                     PrefersBackToBack = backToBack
                 };
