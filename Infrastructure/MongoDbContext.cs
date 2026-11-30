@@ -22,4 +22,5 @@ public sealed class MongoDbContext
     public IMongoCollection<AcademicSemester> Semesters => _database.GetCollection<AcademicSemester>("semesters");
     public IMongoCollection<RoomSemesterAvailability> RoomSemesterAvailabilities => _database.GetCollection<RoomSemesterAvailability>("roomSemesterAvailabilities");
     public IMongoCollection<CourseCatalogEntry> CourseCatalog => _database.GetCollection<CourseCatalogEntry>("courseCatalog");
+    public IMongoCollection<ApplicationUser> Users => _database.GetCollection<ApplicationUser>("users");
 }

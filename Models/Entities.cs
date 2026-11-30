@@ -19,6 +19,17 @@ public sealed class AcademicSemester : MongoEntity
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class ApplicationUser : MongoEntity
+{
+    public string GoogleSubjectId { get; set; } = "";
+    public string Email { get; set; } = "";
+    public bool EmailVerified { get; set; }
+    public string Name { get; set; } = "";
+    public string ProfilePicture { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime LastLoginAt { get; set; } = DateTime.UtcNow;
+}
+
 public sealed class RoomSemesterAvailability : MongoEntity
 {
     public string RoomId { get; set; } = "";

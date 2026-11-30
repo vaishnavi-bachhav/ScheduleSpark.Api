@@ -7,6 +7,8 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 {
     public async Task SeedAsync()
     {
+        await db.Users.Indexes.CreateOneAsync(new CreateIndexModel<ApplicationUser>(
+            Builders<ApplicationUser>.IndexKeys.Ascending(item => item.GoogleSubjectId), new CreateIndexOptions { Unique = true }));
         await SeedCourseOfferingsAsync();
         await SeedCourseCatalogAsync();
 

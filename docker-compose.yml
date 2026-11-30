@@ -5,6 +5,9 @@ services:
     environment:
       MongoDb__ConnectionString: mongodb://mongo:27017
       MongoDb__DatabaseName: schedulespark
+      Google__ClientId: ${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID to the Google Web client ID}
+      Session__SigningKey: ${SESSION_SIGNING_KEY:?Set SESSION_SIGNING_KEY to a random secret of at least 32 bytes}
+      FrontendOrigins__0: http://localhost:5173
     depends_on: [mongo]
   mongo:
     image: mongo:8

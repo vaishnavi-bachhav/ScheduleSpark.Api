@@ -7,12 +7,48 @@ ASP.NET Core Web API for semester planning, course scheduling, assignment valida
 - .NET 10 SDK for local development (see `ScheduleSpark.Api.csproj`)
 - MongoDB 8, either installed locally or started with Docker Compose
 - Docker Desktop / Docker Engine for the containerized setup
+- Google Cloud OAuth 2.0 Web application client ID
+
+## Google Sign-In setup
+
+ScheduleSpark uses Google Identity Services in the browser to obtain an ID token. The API validates the token signature, issuer, expiry, and audience using `Google.Apis.Auth`; the browser never supplies trusted profile data. The API then issues its own short-lived JWT. No Google client secret is used or stored by this flow. Google documents the server-side validation checks and recommends using an official client library: [Verify Google ID tokens](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project.
+2. Configure the OAuth consent screen (Google Auth Platform → Branding/Audience). For local development, add test users if the app remains in Testing mode.
+3. Create an OAuth Client ID with application type **Web application**. This sign-in flow does not need an authorized redirect URI because it uses a JavaScript callback.
+4. Add the Vite origin under **Authorized JavaScript origins**. For the default dev server, add `http://localhost:5173` (and `http://127.0.0.1:5173` if used). Google recommends adding localhost origins with the exact port for development: [Client ID setup](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
+5. Copy the Web client ID to `course_scheduler/.env.local` as `VITE_GOOGLE_CLIENT_ID`. Copy the same value to the API configuration as `Google__ClientId`.
+
+Set API configuration in the shell/environment that runs the API (keep signing material out of source control):
+
+```sh
+export Google__ClientId='your-web-client-id.apps.googleusercontent.com'
+export Session__SigningKey="$(openssl rand -base64 48)"
+export Session__Issuer='ScheduleSpark'
+export Session__Audience='ScheduleSpark.Web'
+export FrontendOrigins__0='http://localhost:5173'
+export FrontendOrigins__1='https://localhost:5173'
+```
+
+For Windows PowerShell, use environment variables with the same names. The signing key must contain at least 32 bytes. Access tokens expire after 30 minutes by default (configurable with `Session__AccessTokenMinutes`, clamped to 5–60 minutes). The frontend stores only the ScheduleSpark access token; it does not persist Google's ID token. Logout clears that app token. Do not use the development HTTP API beyond localhost; deploy behind HTTPS and set `VITE_API_BASE_URL`, `FrontendOrigins`, and Google authorized JavaScript origins to the real HTTPS site origin. No redirect URI is required for the callback flow. Configure a production consent screen and verify the OAuth app before public launch.
+
+User documents are stored in MongoDB's `users` collection with `GoogleSubjectId`, `Email`, `EmailVerified`, `Name`, `ProfilePicture`, `CreatedAt`, and `LastLoginAt`. Startup creates a unique index on `GoogleSubjectId`; login upserts by that stable identifier and refreshes profile/login fields.
+
+### Local development
+
+Copy `.env.example` to `.env.local` in `course_scheduler`, fill in the Web client ID, and run Vite at `http://localhost:5173`. Start the API using the HTTPS launch profile (`https://localhost:52141`) and trust the ASP.NET development certificate with `dotnet dev-certs https --trust`. Start MongoDB as described above and set the API environment variables before `dotnet run`. `https://localhost:52141` is the default frontend API URL; set `VITE_API_BASE_URL` if your API uses a different URL. For Docker's HTTP-only local API, explicitly set `VITE_API_BASE_URL=http://localhost:8080` and do not expose that setup publicly.
+
+### Authentication tests
+
+Run `dotnet test ScheduleSpark.Api.Tests/ScheduleSpark.Api.Tests.csproj`. Google verification is mocked in service tests; no real Google account is needed. For a manual smoke test, configure the two client ID values, sign in, reload the page, confirm `/api/planning/semesters` succeeds, then sign out and confirm protected APIs return `401`.
 
 ## Quick start with Docker Compose
 
-From this directory (`ScheduleSpark/ScheduleSpark.Api`):
+From this directory (`ScheduleSpark/ScheduleSpark.Api`), set auth configuration first:
 
 ```sh
+export GOOGLE_CLIENT_ID='your-web-client-id.apps.googleusercontent.com'
+export SESSION_SIGNING_KEY="$(openssl rand -base64 48)"
 docker compose up --build
 ```
 
@@ -132,6 +168,7 @@ For example, generate a draft by sending `POST /api/schedules/generate` with JSO
 ## Troubleshooting
 
 - **MongoDB connection failure on startup:** confirm MongoDB is listening at the configured connection string. With Compose, check `docker compose ps` and the API logs with `docker compose logs api`.
-- **Frontend cannot reach the API:** set `VITE_API_BASE_URL` to the API origin, including the scheme and port, then restart Vite. The API currently allows requests from any origin; restrict CORS and configure appropriate authentication/authorization before exposing the service in production.
+- **Frontend cannot reach the API:** set `VITE_API_BASE_URL` to the API origin, including scheme and port, then restart Vite. Make sure that exact frontend origin is included in the API's `FrontendOrigins` configuration.
+- **Google sign-in is unavailable:** verify that `VITE_GOOGLE_CLIENT_ID` and `Google__ClientId` contain the same Web application client ID and that the frontend origin exactly matches an authorized JavaScript origin in Google Cloud Console.
 - **Availability says a block is disabled or unapproved:** enable and save that block for the selected semester in the Planning Workspace before saving availability.
 - **Swagger is unavailable:** check the API's actual listening URL in its startup output or the configured launch profile.
