@@ -66,7 +66,7 @@ public sealed class ScheduleImportService(
 
         if (files.Any(file => Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase)))
         {
-            var requiredSheets = new[] { "Courses", "Instructors", "InstructorAvailability", "Rooms", "Constraints" };
+            var requiredSheets = new[] { "Courses", "Instructors", "InstructorAvailability", "Constraints" };
             foreach (var missingSheet in requiredSheets.Where(name => !tables.Any(table => table.Name == name)))
                 errors.Add(new("Error", "Workbook", 0, $"Required sheet '{missingSheet}' is missing."));
         }
@@ -99,7 +99,7 @@ public sealed class ScheduleImportService(
 
         foreach (var table in tables.Where(x => x.Name == "Courses"))
         {
-            if (!HasColumns(table, errors, "CourseCode", "CourseTitle", "Credits", "PredictedEnrollment", "Semester")) schemaValid = false;
+            if (!HasColumns(table, errors, "CourseCode", "CourseTitle", "Credits", "PredictedEnrollment")) schemaValid = false;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rowNumber = 1;
             foreach (var row in table.Rows)
@@ -107,8 +107,6 @@ public sealed class ScheduleImportService(
                 rowNumber++;
                 var code = Get(row, "CourseCode", "Code");
                 var title = Get(row, "CourseTitle", "Title", "CourseName");
-                var rowSemester = Get(row, "Semester");
-                if (!string.Equals(rowSemester.Trim(), semester.Trim(), StringComparison.OrdinalIgnoreCase)) { errors.Add(new("Error", table.Name, rowNumber, $"Semester must match the selected semester ({semester}).", "Semester")); continue; }
                 if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(title)) { errors.Add(new("Error", table.Name, rowNumber, "Course code and course title are required.")); continue; }
                 if (!seen.Add(Normalize(code)) || !uploadedCourseCodes.Add(Normalize(code))) { errors.Add(new("Error", table.Name, rowNumber, $"Course code {code} appears more than once in this upload.")); continue; }
                 if (!TryInt(Get(row, "Credits"), out var credits) || credits <= 0 || !TryInt(Get(row, "PredictedEnrollment", "Enrollment"), out var predicted) || predicted < 0)
@@ -119,12 +117,12 @@ public sealed class ScheduleImportService(
                 if (!string.IsNullOrWhiteSpace(historicalText) && (!TryInt(historicalText, out var historical) || historical < 0)) { errors.Add(new("Error", table.Name, rowNumber, "Historical enrollment must be a whole number greater than or equal to zero.")); continue; }
                 var course = new CourseOffering
                 {
-                CourseCode = code.Trim(), CourseTitle = title.Trim(), Semester = semester, Credits = credits,
+                    CourseCode = code.Trim(), CourseTitle = title.Trim(), Semester = semester, Credits = credits,
                     HistoricalEnrollment = int.TryParse(historicalText, out var parsedHistorical) ? parsedHistorical : 0,
                     NumberOfSections = string.IsNullOrWhiteSpace(sectionsText) ? 1 : int.Parse(sectionsText, CultureInfo.InvariantCulture),
                     PredictedEnrollment = predicted,
                     RequiredEquipment = SplitList(Get(row, "RequiredEquipment", "Equipment")),
-                    CrossListedWith = NullIfEmpty(Get(row, "CrossListedWith")), CoLocationGroup = NullIfEmpty(Get(row, "CoLocationGroup"))
+                    CrossListedWith = NullIfEmpty(Get(row, "CrossListedWith")), CoLocationGroup = NullIfEmpty(Get(row, "CoLocationGroup")),
                 };
                 if (existingCourseByCode.TryGetValue(Normalize(code), out var currentCourse)) course.Id = currentCourse.Id;
                 batch.Courses.Add(course);
