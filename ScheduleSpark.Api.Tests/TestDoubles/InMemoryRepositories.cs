@@ -51,16 +51,6 @@ public sealed class FakeRoomRepository : IRoomRepository
     public Task DeleteAsync(string id) { Items.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
 }
 
-public sealed class FakeLaboratoryRepository : ILaboratoryRepository
-{
-    public List<Laboratory> Items { get; } = [];
-    public Task<List<Laboratory>> GetAllAsync() => Task.FromResult(Items.ToList());
-    public Task<List<Laboratory>> GetBySemesterAsync(string semester) => Task.FromResult(Items.Where(x => x.Semester == semester).ToList());
-    public Task AddAsync(Laboratory item) { Items.Add(item); return Task.CompletedTask; }
-    public Task UpdateAsync(Laboratory item) { var index = Items.FindIndex(x => x.Id == item.Id); if (index >= 0) Items[index] = item; return Task.CompletedTask; }
-    public Task DeleteBySemesterAsync(string semester) { Items.RemoveAll(x => x.Semester == semester); return Task.CompletedTask; }
-}
-
 public sealed class FakeConstraintRepository : IConstraintRepository
 {
     public List<SchedulingConstraint> Items { get; } = [];
@@ -123,7 +113,7 @@ public sealed class FakeDraftRepository : IDraftRepository
         {
             CourseOfferingId = section.CourseOfferingId, CourseCode = section.CourseCode, SectionNumber = section.SectionNumber,
             InstructorId = section.InstructorId, InstructorName = section.InstructorName, RoomId = section.RoomId, RoomNumber = section.RoomNumber,
-            Day = section.Day, TimeBlock = section.TimeBlock, IsLab = section.IsLab
+            Day = section.Day, TimeBlock = section.TimeBlock
         }).ToList()
     };
 }

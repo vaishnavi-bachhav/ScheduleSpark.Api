@@ -72,6 +72,6 @@ public sealed class ImportValidationTests
     }
 
     private static ScheduleImportService CreateService(FakeOfferingRepository? offerings = null) => new(
-        offerings ?? new(), new FakeInstructorRepository(), new FakeRoomRepository(), new FakeLaboratoryRepository(),
+        offerings ?? new(), new FakeInstructorRepository(), new FakeRoomRepository(),
         new FakeConstraintRepository(), new FakeScheduleBlockConfigurationRepository(), new FakeInstructorAvailabilityRepository());
 }

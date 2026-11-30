@@ -19,7 +19,6 @@ public sealed class ScheduleImportService(
     IOfferingRepository offerings,
     IInstructorRepository instructors,
     IRoomRepository rooms,
-    ILaboratoryRepository laboratories,
     IConstraintRepository constraints,
     IScheduleBlockConfigurationRepository blockConfigurations,
     IInstructorAvailabilityRepository instructorAvailability,
@@ -67,7 +66,7 @@ public sealed class ScheduleImportService(
 
         if (files.Any(file => Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase)))
         {
-            var requiredSheets = new[] { "Courses", "Instructors", "InstructorAvailability", "Rooms", "Labs", "Constraints" };
+            var requiredSheets = new[] { "Courses", "Instructors", "InstructorAvailability", "Rooms", "Constraints" };
             foreach (var missingSheet in requiredSheets.Where(name => !tables.Any(table => table.Name == name)))
                 errors.Add(new("Error", "Workbook", 0, $"Required sheet '{missingSheet}' is missing."));
         }
@@ -82,7 +81,6 @@ public sealed class ScheduleImportService(
             var savedRoomAvailability = await roomSemesterAvailability.GetBySemesterAsync(semester);
             foreach (var room in existingRooms) room.AvailableBlocks = savedRoomAvailability.FirstOrDefault(item => item.RoomId == room.Id)?.AvailableBlocks ?? [];
         }
-        var existingLabs = await laboratories.GetBySemesterAsync(semester);
         var existingConstraints = await constraints.GetForSemesterAsync(semester);
         var blockConfiguration = await blockConfigurations.GetOrCreateAsync(semester);
         var existingCourseByCode = existingCourses.GroupBy(x => Normalize(x.CourseCode)).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
@@ -119,13 +117,12 @@ public sealed class ScheduleImportService(
                 if (!string.IsNullOrWhiteSpace(sectionsText) && (!TryInt(sectionsText, out var sections) || sections < 1)) { errors.Add(new("Error", table.Name, rowNumber, "Number of sections must be a positive whole number.")); continue; }
                 var historicalText = Get(row, "HistoricalEnrollment");
                 if (!string.IsNullOrWhiteSpace(historicalText) && (!TryInt(historicalText, out var historical) || historical < 0)) { errors.Add(new("Error", table.Name, rowNumber, "Historical enrollment must be a whole number greater than or equal to zero.")); continue; }
-                if (!TryBool(Get(row, "RequiresLab", "Laboratory"), out var requiresLab)) { errors.Add(new("Error", table.Name, rowNumber, "RequiresLab must be true/false, yes/no, or 1/0.")); continue; }
                 var course = new CourseOffering
                 {
                 CourseCode = code.Trim(), CourseTitle = title.Trim(), Semester = semester, Credits = credits,
                     HistoricalEnrollment = int.TryParse(historicalText, out var parsedHistorical) ? parsedHistorical : 0,
                     NumberOfSections = string.IsNullOrWhiteSpace(sectionsText) ? 1 : int.Parse(sectionsText, CultureInfo.InvariantCulture),
-                    PredictedEnrollment = predicted, RequiresLab = requiresLab,
+                    PredictedEnrollment = predicted,
                     RequiredEquipment = SplitList(Get(row, "RequiredEquipment", "Equipment")),
                     CrossListedWith = NullIfEmpty(Get(row, "CrossListedWith")), CoLocationGroup = NullIfEmpty(Get(row, "CoLocationGroup"))
                 };
@@ -184,39 +181,6 @@ public sealed class ScheduleImportService(
                 if (roomByNumber.TryGetValue(Normalize(number), out var existing)) { room.Id = existing.Id; room.AvailableBlocks = existing.AvailableBlocks; }
                 batch.Rooms.Add(room);
                 roomByNumber[Normalize(number)] = room;
-            }
-        }
-
-        var labKeys = new Dictionary<string, Laboratory>(StringComparer.OrdinalIgnoreCase);
-        foreach (var lab in existingLabs)
-        {
-            labKeys.TryAdd(LabMatchKey(lab), lab);
-            if (!string.IsNullOrWhiteSpace(lab.LabId)) labKeys.TryAdd($"id:{Normalize(lab.LabId)}", lab);
-            if (!string.IsNullOrWhiteSpace(lab.CourseCode) && !string.IsNullOrWhiteSpace(lab.LabSection)) labKeys.TryAdd(LabMatchKey(lab.CourseCode, lab.LabSection), lab);
-        }
-        var uploadedLabKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var table in tables.Where(x => x.Name == "Labs"))
-        {
-            var labHeaders = table.Headers.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var hasLabId = labHeaders.Contains("labid") || labHeaders.Contains("id");
-            var hasCompositeKey = (labHeaders.Contains("coursecode") || labHeaders.Contains("course")) && (labHeaders.Contains("labsection") || labHeaders.Contains("section"));
-            if (!hasLabId && !hasCompositeKey) { errors.Add(new("Error", table.Name, 1, "Provide LabId or both CourseCode and LabSection columns.")); schemaValid = false; }
-            var rowNumber = 1;
-            foreach (var row in table.Rows)
-            {
-                rowNumber++;
-                var labId = Get(row, "LabId", "LabID", "Id").Trim();
-                var courseCode = Get(row, "CourseCode", "Course").Trim();
-                var section = Get(row, "LabSection", "Section").Trim();
-                var matchKey = !string.IsNullOrWhiteSpace(labId) ? $"id:{Normalize(labId)}" : LabMatchKey(courseCode, section);
-                if ((string.IsNullOrWhiteSpace(labId) && (string.IsNullOrWhiteSpace(courseCode) || string.IsNullOrWhiteSpace(section))) || !uploadedLabKeys.Add(matchKey))
-                { errors.Add(new("Error", table.Name, rowNumber, "Provide a unique LabId or both CourseCode and LabSection.")); continue; }
-                var capacityText = Get(row, "Capacity");
-                if (!string.IsNullOrWhiteSpace(capacityText) && (!TryInt(capacityText, out var labCapacity) || labCapacity < 0))
-                { errors.Add(new("Error", table.Name, rowNumber, "Lab capacity must be a whole number greater than or equal to zero.")); continue; }
-                var lab = new Laboratory { Semester = semester, LabId = labId, CourseCode = courseCode, LabSection = section, Capacity = string.IsNullOrWhiteSpace(capacityText) ? 0 : int.Parse(capacityText, CultureInfo.InvariantCulture), Equipment = SplitList(Get(row, "Equipment", "RequiredEquipment")) };
-                if (labKeys.TryGetValue(matchKey, out var existingLab)) lab.Id = existingLab.Id;
-                batch.Labs.Add(lab);
             }
         }
 
@@ -338,9 +302,9 @@ public sealed class ScheduleImportService(
             }
         }
 
-        if (!tables.Any(x => x.Name is "Courses" or "Instructors" or "Rooms" or "InstructorAvailability" or "RoomAvailability" or "Labs" or "Constraints"))
+        if (!tables.Any(x => x.Name is "Courses" or "Instructors" or "Rooms" or "InstructorAvailability" or "RoomAvailability" or "Constraints"))
             errors.Add(new("Error", "File", 0, "No recognized scheduling sheets were found."));
-        var hasValidRecords = batch.Courses.Count + batch.Instructors.Count + batch.Rooms.Count + batch.InstructorAvailability.Count + batch.Labs.Count + batch.Constraints.Count > 0;
+        var hasValidRecords = batch.Courses.Count + batch.Instructors.Count + batch.Rooms.Count + batch.InstructorAvailability.Count + batch.Constraints.Count > 0;
         return new(batch, warnings, errors, schemaValid && hasValidRecords && errors.Count == 0);
     }
 
@@ -387,17 +351,6 @@ public sealed class ScheduleImportService(
         foreach (var availability in batch.InstructorAvailability)
             if (availability.AvailableBlocks.Count == 0 || availability.AvailableBlocks.Any(selection => !IsApprovedAvailability(selection, availableBlocks)))
                 errors.Add(new("Error", "InstructorAvailability", 0, "Instructor availability contains an empty or disabled block."));
-        var knownLabKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var existingLabs = await laboratories.GetBySemesterAsync(batch.Semester);
-        foreach (var lab in batch.Labs)
-        {
-            lab.Semester = batch.Semester;
-            var key = LabMatchKey(lab);
-            if ((string.IsNullOrWhiteSpace(lab.LabId) && (string.IsNullOrWhiteSpace(lab.CourseCode) || string.IsNullOrWhiteSpace(lab.LabSection))) || lab.Capacity < 0 || !knownLabKeys.Add(key))
-                errors.Add(new("Error", "Labs", 0, "Each lab needs a unique LabId or CourseCode and LabSection, with non-negative capacity."));
-            else if (existingLabs.FirstOrDefault(item => LabMatchKey(item) == key || (!string.IsNullOrWhiteSpace(item.CourseCode) && !string.IsNullOrWhiteSpace(item.LabSection) && LabMatchKey(item.CourseCode, item.LabSection) == key) || (!string.IsNullOrWhiteSpace(lab.LabId) && Normalize(item.LabId) == Normalize(lab.LabId))) is { } existingLab)
-                lab.Id = existingLab.Id;
-        }
         var existingConstraints = await constraints.GetForSemesterAsync(batch.Semester);
         var constraintNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var constraint in batch.Constraints)
@@ -419,7 +372,7 @@ public sealed class ScheduleImportService(
                 var catalogEntry = await courseCatalog.GetByCourseCodeAsync(course.CourseCode);
                 if (catalogEntry is null)
                 {
-                    catalogEntry = new CourseCatalogEntry { CourseCode = course.CourseCode, CourseTitle = course.CourseTitle, ProgramLevel = course.ProgramLevel, Credits = course.Credits, RequiresLab = course.RequiresLab, RequiredEquipment = [.. course.RequiredEquipment] };
+                    catalogEntry = new CourseCatalogEntry { CourseCode = course.CourseCode, CourseTitle = course.CourseTitle, ProgramLevel = course.ProgramLevel, Credits = course.Credits, RequiredEquipment = [.. course.RequiredEquipment] };
                     await courseCatalog.AddAsync(catalogEntry);
                 }
                 course.CatalogCourseId = catalogEntry.Id;
@@ -462,19 +415,13 @@ public sealed class ScheduleImportService(
             await instructorAvailability.SaveAsync(new InstructorSemesterAvailability { InstructorId = instructor.Id, Semester = batch.Semester, AvailableBlocks = availability.AvailableBlocks });
             availabilitySaved++;
         }
-        foreach (var lab in batch.Labs)
-        {
-            var existing = existingLabs.FirstOrDefault(item => item.Id == lab.Id || LabMatchKey(item) == LabMatchKey(lab) || (!string.IsNullOrWhiteSpace(item.CourseCode) && !string.IsNullOrWhiteSpace(item.LabSection) && LabMatchKey(item.CourseCode, item.LabSection) == LabMatchKey(lab)));
-            if (existing is null) { await laboratories.AddAsync(lab); existingLabs.Add(lab); }
-            else { lab.Id = existing.Id; await laboratories.UpdateAsync(lab); }
-        }
         foreach (var constraint in batch.Constraints)
         {
             var existing = existingConstraints.FirstOrDefault(item => item.Id == constraint.Id || Normalize(item.Name) == Normalize(constraint.Name));
             if (existing is null) { await constraints.AddAsync(constraint); existingConstraints.Add(constraint); }
             else { constraint.Id = existing.Id; await constraints.UpdateAsync(constraint); }
         }
-        return new(coursesImported, instructorsImported, roomsImported, availabilitySaved, warnings, errors, batch.Labs.Count, batch.Constraints.Count);
+        return new(coursesImported, instructorsImported, roomsImported, availabilitySaved, warnings, errors, batch.Constraints.Count);
     }
 
     private static bool IsApprovedAvailability(string value, List<UniversityScheduleBlock> blocks)
@@ -550,8 +497,6 @@ public sealed class ScheduleImportService(
 
     private static string Normalize(string value) => Regex.Replace(value ?? "", "[^A-Za-z0-9]", "").ToLowerInvariant();
     private static string NormalizeEmail(string value) => (value ?? "").Trim().ToLowerInvariant();
-    private static string LabMatchKey(Laboratory lab) => !string.IsNullOrWhiteSpace(lab.LabId) ? $"id:{Normalize(lab.LabId)}" : LabMatchKey(lab.CourseCode, lab.LabSection);
-    private static string LabMatchKey(string courseCode, string section) => $"course:{Normalize(courseCode)}:section:{Normalize(section)}";
     private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     private static List<string> SplitList(string value) => value.Split([';', '|', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     private static bool TryInt(string value, out int number) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
@@ -579,7 +524,6 @@ public sealed class ScheduleImportService(
         var normalized = Normalize(name);
         if (normalized.Contains("universityblock")) return "UniversityBlocks";
         if (normalized.Contains("constraint")) return "Constraints";
-        if (normalized is "labs" or "laboratories" || normalized.Contains("laboratory")) return "Labs";
         if (normalized.Contains("instructoravailability")) return "InstructorAvailability";
         if (normalized.Contains("roomavailability")) return "RoomAvailability";
         if (normalized.Contains("instructor")) return "Instructors";
@@ -592,7 +536,6 @@ public sealed class ScheduleImportService(
     {
         var normalized = headers.Select(Normalize).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var hasTime = normalized.Contains("timeblock") || normalized.Contains("time") || normalized.Contains("block");
-        if ((normalized.Contains("labid") || normalized.Contains("labsection")) && (normalized.Contains("coursecode") || normalized.Contains("labid"))) return "Labs";
         if (normalized.Contains("constraintname") || (normalized.Contains("description") && normalized.Contains("priority") && normalized.Contains("enabled"))) return "Constraints";
         if (normalized.Contains("category") && normalized.Contains("label") && (normalized.Contains("timeblock") || normalized.Contains("block"))) return "UniversityBlocks";
         var hasDay = normalized.Contains("day") || normalized.Contains("days") || normalized.Contains("meetingday") || normalized.Contains("meetingdays");

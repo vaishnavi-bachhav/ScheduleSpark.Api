@@ -93,4 +93,4 @@ Each test host generates a unique `schedulespark_test_*` database name, replaces
 | ST-05 | ST-05 | — | Pending: Playwright and test UI authentication setup are absent |
 | ST-06 | ST-06 | — | Pending: Playwright and test UI authentication setup are absent |
 
-Additional unit coverage covers room/instructor overlap and availability, invalid and disabled schedule blocks, capacity, room type, room equipment, instructor qualification and load, missing course/room records, schedule edits, CSV required-column validation, CSV aliases, duplicate instructor emails, import insert/update, and semester-scoped availability.
+Additional unit coverage covers room/instructor overlap and availability, invalid and disabled schedule blocks, capacity, room equipment, instructor qualification and load, missing course/room records, schedule edits, CSV required-column validation, CSV aliases, duplicate instructor emails, import insert/update, and semester-scoped availability.

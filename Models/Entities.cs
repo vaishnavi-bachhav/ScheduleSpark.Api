@@ -49,9 +49,6 @@ public sealed class CourseOffering : MongoEntity
     public int HistoricalEnrollment { get; set; }
     public int PredictedEnrollment { get; set; }
     public int NumberOfSections { get; set; } = 1;
-    public bool RequiresLab { get; set; }
-    public bool IsActive { get; set; } = true;
-
     public List<string> RequiredEquipment { get; set; } = [];
     public string? CrossListedWith { get; set; }
     public string? CoLocationGroup { get; set; }
@@ -63,7 +60,6 @@ public sealed class CourseCatalogEntry : MongoEntity
     public string CourseTitle { get; set; } = "";
     public string ProgramLevel { get; set; } = "Graduate";
     public int Credits { get; set; }
-    public bool RequiresLab { get; set; }
     public List<string> RequiredEquipment { get; set; } = [];
 }
 
@@ -111,16 +107,6 @@ public sealed class Room : MongoEntity
     public List<string> AvailableBlocks { get; set; } = [];
 }
 
-public sealed class Laboratory : MongoEntity
-{
-    public string Semester { get; set; } = "";
-    public string LabId { get; set; } = "";
-    public string CourseCode { get; set; } = "";
-    public string LabSection { get; set; } = "";
-    public int Capacity { get; set; }
-    public List<string> Equipment { get; set; } = [];
-}
-
 public sealed class SchedulingConstraint : MongoEntity
 {
     public string Semester { get; set; } = "";
@@ -143,7 +129,7 @@ public sealed class UniversityScheduleBlock
     public string TimeBlock { get; set; } = "";
     public string Label { get; set; } = "";
     public string Category { get; set; } = "Normal";
-    public List<string> CourseTypes { get; set; } = ["Lecture", "Laboratory"];
+    public List<string> CourseTypes { get; set; } = ["Lecture"];
     public bool Enabled { get; set; } = true;
 }
 
@@ -175,7 +161,6 @@ public sealed class ScheduledSection
     public string RoomNumber { get; set; } = "";
     public string Day { get; set; } = "";
     public string TimeBlock { get; set; } = "";
-    public bool IsLab { get; set; }
 }
 
 public sealed class ScheduleDraft : MongoEntity

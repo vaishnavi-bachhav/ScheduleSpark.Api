@@ -33,7 +33,7 @@ public sealed class PlanningServiceTests
     {
         var offerings = new FakeOfferingRepository();
         var service = Create(offerings);
-        var request = new CreateOfferingRequest(code, title, TestDataFactory.Fall, 3, 10, 20, false, null, null);
+        var request = new CreateOfferingRequest(code, title, TestDataFactory.Fall, 3, 10, 20, null, null);
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.CreateOfferingAsync(request));
 
@@ -46,7 +46,7 @@ public sealed class PlanningServiceTests
         var offerings = new FakeOfferingRepository();
         var catalog = new FakeCourseCatalogRepository();
         var service = Create(offerings, catalog: catalog);
-        var request = new CreateOfferingRequest("CSI 504", "Testing systems", TestDataFactory.Fall, 4, 12, 24, true, null, null, ["GPU"]);
+        var request = new CreateOfferingRequest("CSI 504", "Testing systems", TestDataFactory.Fall, 4, 12, 24, null, null, ["GPU"]);
 
         var result = await service.CreateOfferingAsync(request);
 
@@ -55,7 +55,6 @@ public sealed class PlanningServiceTests
         Assert.Equal(4, result.Credits);
         Assert.Equal(12, result.HistoricalEnrollment);
         Assert.Equal(24, result.PredictedEnrollment);
-        Assert.True(result.RequiresLab);
         Assert.Equal(["GPU"], result.RequiredEquipment);
         Assert.Single(catalog.Items);
     }
@@ -63,6 +62,6 @@ public sealed class PlanningServiceTests
     private static PlanningService Create(FakeOfferingRepository? offerings = null, FakeInstructorRepository? instructors = null,
         FakeRoomRepository? rooms = null, FakeConstraintRepository? constraints = null, FakeInstructorAvailabilityRepository? instructorAvailability = null,
         FakeCourseCatalogRepository? catalog = null) => new(
-            offerings ?? new(), instructors ?? new(), rooms ?? new(), new FakeLaboratoryRepository(), constraints ?? new(),
+            offerings ?? new(), instructors ?? new(), rooms ?? new(), constraints ?? new(),
             new FakeScheduleBlockConfigurationRepository(), instructorAvailability ?? new(), courseCatalog: catalog);
 }

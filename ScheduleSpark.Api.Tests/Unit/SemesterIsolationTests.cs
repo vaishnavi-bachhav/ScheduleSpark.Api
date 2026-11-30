@@ -15,7 +15,7 @@ public sealed class SemesterIsolationTests
         var availability = new FakeInstructorAvailabilityRepository();
         availability.Items.Add(new() { InstructorId = "instructor-1", Semester = TestDataFactory.Fall, AvailableBlocks = [$"Monday {TestDataFactory.Block}"] });
         availability.Items.Add(new() { InstructorId = "instructor-1", Semester = TestDataFactory.Spring, AvailableBlocks = [$"Tuesday {TestDataFactory.Block}"] });
-        var service = new PlanningService(new FakeOfferingRepository(), instructors, new FakeRoomRepository(), new FakeLaboratoryRepository(),
+        var service = new PlanningService(new FakeOfferingRepository(), instructors, new FakeRoomRepository(),
             new FakeConstraintRepository(), new FakeScheduleBlockConfigurationRepository(), availability);
 
         var workspace = await service.GetWorkspaceAsync(TestDataFactory.Fall);

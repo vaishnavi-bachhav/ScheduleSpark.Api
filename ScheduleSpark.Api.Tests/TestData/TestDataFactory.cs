@@ -8,7 +8,7 @@ public static class TestDataFactory
     public const string Spring = "Spring 2027";
     public const string Block = "09:20-10:10";
 
-    public static CourseOffering Offering(string courseCode = "CSI 501", string semester = Fall, int enrollment = 20, bool lab = false) => new()
+    public static CourseOffering Offering(string courseCode = "CSI 501", string semester = Fall, int enrollment = 20) => new()
     {
         CourseCode = courseCode,
         CourseTitle = $"{courseCode} test course",
@@ -16,8 +16,6 @@ public static class TestDataFactory
         Credits = 3,
         HistoricalEnrollment = 15,
         PredictedEnrollment = enrollment,
-        RequiresLab = lab,
-        RequiredEquipment = lab ? ["GPU"] : []
     };
 
     public static Instructor InstructorFor(string courseCode = "CSI 501", int maximumLoad = 2) => new()
@@ -49,8 +47,7 @@ public static class TestDataFactory
         RoomId = roomId,
         RoomNumber = roomId == "" ? "Room unassigned" : "ESB 110",
         Day = day,
-        TimeBlock = timeBlock,
-        IsLab = offering.RequiresLab
+        TimeBlock = timeBlock
     };
 
     public static SchedulingConstraint Rule(string name) => new() { Name = name, Enabled = true, Type = "Required" };

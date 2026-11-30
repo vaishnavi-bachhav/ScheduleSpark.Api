@@ -13,7 +13,6 @@ public sealed class MongoDbContext
     public IMongoCollection<CourseOffering> Offerings => _database.GetCollection<CourseOffering>("offerings");
     public IMongoCollection<Instructor> Instructors => _database.GetCollection<Instructor>("instructors");
     public IMongoCollection<Room> Rooms => _database.GetCollection<Room>("rooms");
-    public IMongoCollection<Laboratory> Laboratories => _database.GetCollection<Laboratory>("laboratories");
     public IMongoCollection<SchedulingConstraint> Constraints => _database.GetCollection<SchedulingConstraint>("constraints");
     public IMongoCollection<ScheduleBlockConfiguration> ScheduleBlockConfigurations => _database.GetCollection<ScheduleBlockConfiguration>("scheduleBlockConfigurations");
     public IMongoCollection<InstructorSemesterAvailability> InstructorSemesterAvailabilities => _database.GetCollection<InstructorSemesterAvailability>("instructorSemesterAvailabilities");

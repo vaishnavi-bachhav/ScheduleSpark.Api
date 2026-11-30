@@ -16,6 +16,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         await SeedRoomsAsync();
         await SeedSemesterRecordsAsync();
+        await RemoveUnsupportedScheduleDataAsync();
         await db.Semesters.Indexes.CreateOneAsync(new CreateIndexModel<AcademicSemester>(
             Builders<AcademicSemester>.IndexKeys.Ascending(item => item.Name), new CreateIndexOptions { Unique = true }));
         await db.CourseCatalog.Indexes.CreateOneAsync(new CreateIndexModel<CourseCatalogEntry>(
@@ -40,7 +41,6 @@ public sealed class DatabaseSeeder(MongoDbContext db)
                 new SchedulingConstraint { Name="Instructor qualification", Description="Assign instructors only to courses they are qualified to teach.", Type="Required", Priority=1, Source="Instructor profile" },
                 new SchedulingConstraint { Name="Instructor availability", Description="Schedule instructors only during their available teaching blocks.", Type="Required", Priority=1, Source="Instructor profile" },
                 new SchedulingConstraint { Name="Room capacity", Description="Room capacity must meet predicted enrollment.", Type="Required", Priority=1, Source="Department rule" },
-                new SchedulingConstraint { Name="Required laboratory room", Description="Courses requiring a lab must be assigned to a laboratory room.", Type="Required", Priority=1, Source="Course requirement" },
                 new SchedulingConstraint { Name="Required room equipment", Description="Assigned rooms must provide all equipment required by the course.", Type="Required", Priority=1, Source="Course requirement" },
                 new SchedulingConstraint { Name="Instructor maximum load", Description="Do not assign an instructor more courses than their maximum course load.", Type="Required", Priority=1, Source="Instructor profile" },
                 new SchedulingConstraint { Name="Avoid instructor time conflicts", Description="An instructor cannot teach more than one course in the same time block.", Type="Required", Priority=1, Source="Department rule" },
@@ -68,13 +68,36 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         }
     }
 
+    private async Task RemoveUnsupportedScheduleDataAsync()
+    {
+        await db.Constraints.DeleteManyAsync(item => item.Name == "Required laboratory room");
+
+        var configurations = await db.ScheduleBlockConfigurations.Find(_ => true).ToListAsync();
+        foreach (var configuration in configurations)
+        {
+            var changed = false;
+            foreach (var block in configuration.Blocks)
+            {
+                var supportedTypes = block.CourseTypes
+                    .Where(type => type.Equals("Lecture", StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (block.CourseTypes.SequenceEqual(supportedTypes)) continue;
+                block.CourseTypes = supportedTypes;
+                changed = true;
+            }
+            if (changed)
+                await db.ScheduleBlockConfigurations.ReplaceOneAsync(item => item.Id == configuration.Id, configuration);
+        }
+    }
+
     private async Task SeedCourseCatalogAsync()
     {
         var offerings = await db.Offerings.Find(_ => true).ToListAsync();
         var catalog = await db.CourseCatalog.Find(_ => true).ToListAsync();
         var knownCodes = catalog.Select(item => item.CourseCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = offerings.Where(item => knownCodes.Add(item.CourseCode)).GroupBy(item => item.CourseCode, StringComparer.OrdinalIgnoreCase).Select(group => group.First())
-            .Select(item => new CourseCatalogEntry { CourseCode = item.CourseCode, CourseTitle = item.CourseTitle, ProgramLevel = item.ProgramLevel, Credits = item.Credits, RequiresLab = item.RequiresLab, RequiredEquipment = [.. item.RequiredEquipment] }).ToList();
+            .Select(item => new CourseCatalogEntry { CourseCode = item.CourseCode, CourseTitle = item.CourseTitle, ProgramLevel = item.ProgramLevel, Credits = item.Credits, RequiredEquipment = [.. item.RequiredEquipment] }).ToList();
         if (missing.Count > 0) await db.CourseCatalog.InsertManyAsync(missing);
         catalog = await db.CourseCatalog.Find(_ => true).ToListAsync();
         foreach (var offering in offerings)
@@ -99,23 +122,6 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         var rooms = await db.Rooms.Find(_ => true).ToListAsync();
         var instructors = await db.Instructors.Find(_ => true).ToListAsync();
-        var legacyLabs = await db.Laboratories.Find(item => item.Semester == "").ToListAsync();
-        foreach (var legacyLab in legacyLabs)
-        {
-            var targetSemesters = offerings.Where(item => item.CourseCode.Equals(legacyLab.CourseCode, StringComparison.OrdinalIgnoreCase))
-                .Select(item => item.Semester).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            foreach (var semesterName in targetSemesters)
-            {
-                var existing = await db.Laboratories.Find(item => item.Semester == semesterName && item.LabId == legacyLab.LabId && item.CourseCode == legacyLab.CourseCode && item.LabSection == legacyLab.LabSection).AnyAsync();
-                if (existing) continue;
-                await db.Laboratories.InsertOneAsync(new Laboratory
-                {
-                    Semester = semesterName, LabId = legacyLab.LabId, CourseCode = legacyLab.CourseCode,
-                    LabSection = legacyLab.LabSection, Capacity = legacyLab.Capacity, Equipment = [.. legacyLab.Equipment]
-                });
-            }
-            await db.Laboratories.DeleteOneAsync(item => item.Id == legacyLab.Id);
-        }
         foreach (var semesterName in offerings.Select(item => item.Semester).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!await db.RoomSemesterAvailabilities.Find(item => item.Semester == semesterName).AnyAsync())
@@ -922,7 +928,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             RoomNumber = "HD0110",
             Building = "Hudson Building",
             Capacity = 30,
-            RoomType = "Lab",
+            RoomType = "Lecture",
             Equipment =
             [
                 "Computers",
@@ -938,7 +944,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             RoomNumber = "CKB059",
             Building = "Campus Classroom Building",
             Capacity = 30,
-            RoomType = "Lab",
+            RoomType = "Lecture",
             Equipment =
             [
                 "Computers",
@@ -953,7 +959,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             RoomNumber = "HU0111",
             Building = "Husted Hall",
             Capacity = 30,
-            RoomType = "Lab",
+            RoomType = "Lecture",
             Equipment =
             [
                 "Computers",
@@ -969,7 +975,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             RoomNumber = "HU0019",
             Building = "Husted Hall",
             Capacity = 30,
-            RoomType = "Lab",
+            RoomType = "Lecture",
             Equipment =
             [
                 "Computers",
@@ -1015,7 +1021,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             RoomNumber = "UAB424A",
             Building = "University Art Building",
             Capacity = 25,
-            RoomType = "Lab",
+            RoomType = "Lecture",
             Equipment =
             [
                 "Computers",
@@ -1030,7 +1036,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             RoomNumber = "ETEC170C",
             Building = "ETEC",
             Capacity = 40,
-            RoomType = "Lab",
+            RoomType = "Lecture",
             Equipment =
             [
                 "Computers",

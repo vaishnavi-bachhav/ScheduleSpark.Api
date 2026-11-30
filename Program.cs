@@ -48,7 +48,6 @@ builder.Services.AddScoped<IOfferingRepository, OfferingRepository>();
 builder.Services.AddScoped<ICourseCatalogRepository, CourseCatalogRepository>();
 builder.Services.AddScoped<IInstructorRepository, InstructorRepository>();
 builder.Services.AddScoped<IRoomRepository, RoomRepository>();
-builder.Services.AddScoped<ILaboratoryRepository, LaboratoryRepository>();
 builder.Services.AddScoped<IConstraintRepository, ConstraintRepository>();
 builder.Services.AddScoped<IScheduleBlockConfigurationRepository, ScheduleBlockConfigurationRepository>();
 builder.Services.AddScoped<IInstructorAvailabilityRepository, InstructorAvailabilityRepository>();

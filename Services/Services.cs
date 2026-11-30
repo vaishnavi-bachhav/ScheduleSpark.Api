@@ -10,7 +10,7 @@ public interface IDraftService { Task<List<ScheduleDraft>> GetAllAsync(); Task<S
 public interface IScheduleEditService { Task<(ScheduleDraft? Draft, List<ConflictDetail> Conflicts)> EditSectionAsync(string draftId, string courseCode, EditScheduleSectionRequest request); }
 public interface ISemesterManagementService { Task<List<AcademicSemester>> GetAllAsync(); Task<AcademicSemester> CreateAsync(CreateSemesterRequest request); Task DeleteAsync(string name, DeleteSemesterRequest request); }
 
-public sealed class SemesterManagementService(ISemesterRepository semesters, IOfferingRepository offerings, ILaboratoryRepository laboratories, IInstructorAvailabilityRepository instructorAvailability, IRoomSemesterAvailabilityRepository roomAvailability, IScheduleBlockConfigurationRepository blockConfigurations, IConstraintRepository constraints, IDraftRepository drafts, IDraftVersionRepository versions) : ISemesterManagementService
+public sealed class SemesterManagementService(ISemesterRepository semesters, IOfferingRepository offerings, IInstructorAvailabilityRepository instructorAvailability, IRoomSemesterAvailabilityRepository roomAvailability, IScheduleBlockConfigurationRepository blockConfigurations, IConstraintRepository constraints, IDraftRepository drafts, IDraftVersionRepository versions) : ISemesterManagementService
 {
     private static readonly string[] Terms = ["Spring", "Summer", "Fall", "Winter"];
     public Task<List<AcademicSemester>> GetAllAsync() => semesters.GetAllAsync();
@@ -39,9 +39,7 @@ public sealed class SemesterManagementService(ISemesterRepository semesters, IOf
         if (source is not null && request.CopyCourseOfferings)
         {
             foreach (var item in await offerings.GetBySemesterAsync(source.Name))
-                await offerings.AddAsync(new CourseOffering { CourseCode = item.CourseCode, CourseTitle = item.CourseTitle, Semester = name, ProgramLevel = item.ProgramLevel, Credits = item.Credits, HistoricalEnrollment = item.HistoricalEnrollment, PredictedEnrollment = item.PredictedEnrollment, NumberOfSections = item.NumberOfSections, RequiresLab = item.RequiresLab, IsActive = item.IsActive, RequiredEquipment = [.. item.RequiredEquipment], CrossListedWith = item.CrossListedWith, CoLocationGroup = item.CoLocationGroup });
-            foreach (var lab in await laboratories.GetBySemesterAsync(source.Name))
-                await laboratories.AddAsync(new Laboratory { Semester = name, LabId = lab.LabId, CourseCode = lab.CourseCode, LabSection = lab.LabSection, Capacity = lab.Capacity, Equipment = [.. lab.Equipment] });
+                await offerings.AddAsync(new CourseOffering { CourseCode = item.CourseCode, CourseTitle = item.CourseTitle, Semester = name, ProgramLevel = item.ProgramLevel, Credits = item.Credits, HistoricalEnrollment = item.HistoricalEnrollment, PredictedEnrollment = item.PredictedEnrollment, NumberOfSections = item.NumberOfSections, RequiredEquipment = [.. item.RequiredEquipment], CrossListedWith = item.CrossListedWith, CoLocationGroup = item.CoLocationGroup });
         }
         if (source is not null && request.CopyInstructorAvailability)
         {
@@ -78,7 +76,6 @@ public sealed class SemesterManagementService(ISemesterRepository semesters, IOf
         foreach (var draft in semesterDrafts) await versions.DeleteByDraftIdAsync(draft.Id);
         await drafts.DeleteBySemesterAsync(semester.Name);
         await offerings.DeleteBySemesterAsync(semester.Name);
-        await laboratories.DeleteBySemesterAsync(semester.Name);
         await instructorAvailability.DeleteBySemesterAsync(semester.Name);
         await roomAvailability.DeleteBySemesterAsync(semester.Name);
         await blockConfigurations.DeleteBySemesterAsync(semester.Name);
@@ -87,7 +84,7 @@ public sealed class SemesterManagementService(ISemesterRepository semesters, IOf
     }
 }
 
-public sealed class PlanningService(IOfferingRepository offerings, IInstructorRepository instructors, IRoomRepository rooms, ILaboratoryRepository laboratories, IConstraintRepository constraints, IScheduleBlockConfigurationRepository blockConfigurations, IInstructorAvailabilityRepository instructorAvailability, IRoomSemesterAvailabilityRepository? roomSemesterAvailability = null, ICourseCatalogRepository? courseCatalog = null) : IPlanningService
+public sealed class PlanningService(IOfferingRepository offerings, IInstructorRepository instructors, IRoomRepository rooms, IConstraintRepository constraints, IScheduleBlockConfigurationRepository blockConfigurations, IInstructorAvailabilityRepository instructorAvailability, IRoomSemesterAvailabilityRepository? roomSemesterAvailability = null, ICourseCatalogRepository? courseCatalog = null) : IPlanningService
 {
     public async Task<object> GetWorkspaceAsync(string semester)
     {
@@ -117,7 +114,6 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
             Offerings = await offerings.GetBySemesterAsync(semester),
             Instructors = instructorList,
             Rooms = roomList,
-            Labs = await laboratories.GetBySemesterAsync(semester),
             Constraints = await constraints.GetForSemesterAsync(semester),
             ScheduleBlocks = scheduleBlocks
         };
@@ -225,9 +221,9 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
         {
             var selected = submitted.FirstOrDefault(x => x.TimeBlock == block.TimeBlock);
             if (selected is null) { configured.Add(block); continue; }
-            var courseTypes = (selected.CourseTypes ?? []).Where(type => type is "Lecture" or "Laboratory").Distinct().ToList();
+            var courseTypes = (selected.CourseTypes ?? []).Where(type => type == "Lecture").Distinct().ToList();
             if (selected.Enabled && courseTypes.Count == 0)
-                throw new ArgumentException($"Choose Lecture, Laboratory, or both for {block.Label}.");
+                throw new ArgumentException($"Choose Lecture for {block.Label}.");
             configured.Add(new UniversityScheduleBlock
             {
                 TimeBlock = block.TimeBlock,
@@ -248,13 +244,13 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
     public async Task<CourseOffering> CreateOfferingAsync(CreateOfferingRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.CourseCode) || string.IsNullOrWhiteSpace(r.CourseTitle)) throw new ArgumentException("Course code and title are required.");
-        var item = new CourseOffering { CourseCode = r.CourseCode, CourseTitle = r.CourseTitle, Semester = r.Semester, Credits = r.Credits, HistoricalEnrollment = r.HistoricalEnrollment, PredictedEnrollment = r.PredictedEnrollment, NumberOfSections = Math.Max(1, r.NumberOfSections), RequiresLab = r.RequiresLab, RequiredEquipment = r.RequiredEquipment ?? [], CrossListedWith = r.CrossListedWith, CoLocationGroup = r.CoLocationGroup };
+        var item = new CourseOffering { CourseCode = r.CourseCode, CourseTitle = r.CourseTitle, Semester = r.Semester, Credits = r.Credits, HistoricalEnrollment = r.HistoricalEnrollment, PredictedEnrollment = r.PredictedEnrollment, NumberOfSections = Math.Max(1, r.NumberOfSections), RequiredEquipment = r.RequiredEquipment ?? [], CrossListedWith = r.CrossListedWith, CoLocationGroup = r.CoLocationGroup };
         if (courseCatalog is not null)
         {
             var master = await courseCatalog.GetByCourseCodeAsync(item.CourseCode);
             if (master is null)
             {
-                master = new CourseCatalogEntry { CourseCode = item.CourseCode, CourseTitle = item.CourseTitle, ProgramLevel = item.ProgramLevel, Credits = item.Credits, RequiresLab = item.RequiresLab, RequiredEquipment = [.. item.RequiredEquipment] };
+                master = new CourseCatalogEntry { CourseCode = item.CourseCode, CourseTitle = item.CourseTitle, ProgramLevel = item.ProgramLevel, Credits = item.Credits, RequiredEquipment = [.. item.RequiredEquipment] };
                 await courseCatalog.AddAsync(master);
             }
             item.CatalogCourseId = master.Id;
@@ -296,7 +292,7 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
                     && instructorLoads[x.Id] < (semesterSettings.GetValueOrDefault(x.Id)?.MaximumCourseLoad ?? x.MaximumCourseLoad))
                 .OrderByDescending(x => (semesterSettings.GetValueOrDefault(x.Id)?.PreferredCourses ?? (roomSemesterAvailability is null ? x.PreferredCourses : [])).Contains(course.CourseCode, StringComparer.OrdinalIgnoreCase))
                 .ToList();
-            var requiredRoomType = course.RequiresLab ? "Lab" : "Lecture";
+            const string requiredRoomType = "Lecture";
             var roomCandidates = rms
                 .Where(x => x.Capacity >= course.PredictedEnrollment
                     && x.RoomType.Equals(requiredRoomType, StringComparison.OrdinalIgnoreCase)
@@ -318,7 +314,7 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
                 {
                     if (!SchedulingAvailability.TryParse(instructorBlock, out var day, out var timeBlock)) continue;
                     timeBlock = SchedulingAvailability.CanonicalTimeBlock(timeBlock);
-                    var courseType = course.RequiresLab ? "Laboratory" : "Lecture";
+                    const string courseType = "Lecture";
                     if (!approvedBlocks.Any(block => block.Enabled && block.TimeBlock == timeBlock && block.CourseTypes.Contains(courseType))) continue;
                     var slot = SchedulingAvailability.SlotKey(day, timeBlock);
                     var isAsynchronous = timeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase);
@@ -364,7 +360,6 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
                 RoomNumber = chosen?.Room?.RoomNumber ?? (chosen?.TimeBlock == "ASYNC" ? "Online / asynchronous" : "Room unassigned"),
                 Day = chosen?.Day ?? "",
                 TimeBlock = chosen?.TimeBlock ?? "",
-                IsLab = course.RequiresLab
             });
         }
         var validationErrors = await conflicts.ValidateDetailedAsync(draft);
@@ -417,7 +412,7 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
         {
             courseById.TryGetValue(section.CourseOfferingId, out var course);
             var isAsynchronous = section.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase);
-            var courseType = section.IsLab ? "Laboratory" : "Lecture";
+            const string courseType = "Lecture";
             var approvedBlock = approvedBlocks.FirstOrDefault(block => block.Enabled && block.TimeBlock == section.TimeBlock && block.CourseTypes.Contains(courseType));
             if (approvedBlock is null || (isAsynchronous != section.Day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)))
                 conflicts.Add(new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = section.CourseCode, Category = "Unapproved time block", Message = $"{section.CourseCode}: {section.TimeBlock} is not an enabled university block for {courseType.ToLowerInvariant()} courses in {draft.Semester}.", SuggestedAction = "Choose an enabled university scheduling block for this course type." });
@@ -437,8 +432,6 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             else if (!isAsynchronous && room is not null && course is not null && RuleEnabled("Room capacity") && room.Capacity < course.PredictedEnrollment) conflicts.Add(new ConflictDetail { Code = "ROOM_CAPACITY", CourseCode = section.CourseCode, Category = "Room capacity", Message = $"{section.CourseCode}: predicted enrollment is {course.PredictedEnrollment}, but {room.RoomNumber} has capacity {room.Capacity}.", SuggestedAction = "Assign a larger room or revise the predicted enrollment." });
             if (!isAsynchronous && room is not null && course is not null)
             {
-                var expectedRoomType = course.RequiresLab ? "Lab" : "Lecture";
-                if (course.RequiresLab && RuleEnabled("Required laboratory room") && !room.RoomType.Equals("Lab", StringComparison.OrdinalIgnoreCase)) conflicts.Add(new ConflictDetail { Code = "ROOM_TYPE_MISMATCH", CourseCode = section.CourseCode, Category = "Room type", Message = $"{section.CourseCode}: requires a laboratory room, but {room.RoomNumber} is a {room.RoomType} room.", SuggestedAction = "Assign a laboratory room." });
                 if (RuleEnabled("Room availability") && !room.AvailableBlocks.Any(block => SchedulingAvailability.Matches(block, section.Day, section.TimeBlock))) conflicts.Add(new ConflictDetail { Code = "ROOM_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Room availability", Message = $"{section.CourseCode}: {room.RoomNumber} is not available on {section.Day} at {section.TimeBlock}.", SuggestedAction = "Choose a time block when the room is available." });
                 if (RuleEnabled("Required room equipment"))
                 {
@@ -451,7 +444,7 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             }
             else if (!isAsynchronous && room is null && course is not null && RuleEnabled("Required room equipment"))
             {
-                var expectedRoomType = course.RequiresLab ? "Lab" : "Lecture";
+                const string expectedRoomType = "Lecture";
                 var potentialRooms = roomsList.Where(candidate => candidate.Capacity >= course.PredictedEnrollment && candidate.RoomType.Equals(expectedRoomType, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (potentialRooms.Count > 0 && !potentialRooms.Any(candidate => HasRequiredEquipment(candidate, course)))
                 {
@@ -640,7 +633,7 @@ public sealed class DraftService(IDraftRepository drafts, IDraftVersionRepositor
             if (left.CourseOfferingId != right.CourseOfferingId || left.CourseCode != right.CourseCode || left.SectionNumber != right.SectionNumber
                 || left.InstructorId != right.InstructorId || left.InstructorName != right.InstructorName
                 || left.RoomId != right.RoomId || left.RoomNumber != right.RoomNumber || left.Day != right.Day
-                || left.TimeBlock != right.TimeBlock || left.IsLab != right.IsLab) return true;
+                || left.TimeBlock != right.TimeBlock) return true;
         }
         return false;
     }
@@ -661,7 +654,6 @@ public sealed class DraftService(IDraftRepository drafts, IDraftVersionRepositor
             RoomNumber = section.RoomNumber,
             Day = section.Day,
             TimeBlock = section.TimeBlock,
-            IsLab = section.IsLab
         }).ToList(),
         RequiredViolationCount = source.RequiredViolationCount,
         PreferenceScore = source.PreferenceScore,
@@ -683,7 +675,7 @@ public sealed class ScheduleEditService(IDraftService drafts, IConflictService c
         var section = draft.Sections.FirstOrDefault(x => x.CourseCode.Equals(courseCode, StringComparison.OrdinalIgnoreCase) && (!request.SectionNumber.HasValue || x.SectionNumber == request.SectionNumber.Value));
         if (section is null) return (draft, [new ConflictDetail { Code = "COURSE_NOT_IN_DRAFT", CourseCode = courseCode, Category = "Schedule edit", Message = $"{courseCode} is not present in this draft.", SuggestedAction = "Open a draft containing the selected course." }]);
 
-        var courseType = section.IsLab ? "Laboratory" : "Lecture";
+        const string courseType = "Lecture";
         var approvedBlocks = (await blockConfigurations.GetOrCreateAsync(draft.Semester)).Blocks;
         var approvedBlock = approvedBlocks.FirstOrDefault(block => block.Enabled && block.TimeBlock == request.TimeBlock && block.CourseTypes.Contains(courseType));
         var isAsynchronous = approvedBlock?.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase) == true;

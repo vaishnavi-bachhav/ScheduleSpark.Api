@@ -31,7 +31,7 @@ public sealed class PlanningApiTests
         var cancellationToken = TestContext.Current.CancellationToken;
         using var factory = await CustomWebApplicationFactory.CreateAsync();
         using var client = factory.CreateClient();
-        var payload = new { courseCode = "TEST 680", courseTitle = "Integration Testing", semester = "Spring 2031", credits = 3, historicalEnrollment = 10, predictedEnrollment = 20, requiresLab = false, crossListedWith = (string?)null, coLocationGroup = (string?)null };
+        var payload = new { courseCode = "TEST 680", courseTitle = "Integration Testing", semester = "Spring 2031", credits = 3, historicalEnrollment = 10, predictedEnrollment = 20, crossListedWith = (string?)null, coLocationGroup = (string?)null };
 
         using var response = await client.PostAsJsonAsync("/api/planning/offerings", payload, cancellationToken);
         response.EnsureSuccessStatusCode();

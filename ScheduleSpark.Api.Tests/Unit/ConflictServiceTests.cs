@@ -115,20 +115,10 @@ public sealed class ConflictServiceTests
     }
 
     [Fact]
-    public async Task ValidateAsync_ReportsLabAssignedToLectureRoom()
-    {
-        var (service, draft) = CreateScenario(lab: true, room: TestDataFactory.Room(type: "Lecture"));
-
-        var details = await service.ValidateDetailedAsync(draft);
-
-        Assert.Contains(details, item => item.Code == "ROOM_TYPE_MISMATCH");
-    }
-
-    [Fact]
     public async Task ValidateAsync_ReportsMissingRequiredEquipment()
     {
-        var offering = TestDataFactory.Offering(lab: true);
-        var room = TestDataFactory.Room(type: "Lab"); room.Equipment = [];
+        var offering = TestDataFactory.Offering(); offering.RequiredEquipment = ["GPU"];
+        var room = TestDataFactory.Room(); room.Equipment = [];
         var (service, draft) = CreateScenario(suppliedOffering: offering, room: room);
 
         var details = await service.ValidateDetailedAsync(draft);
@@ -148,15 +138,15 @@ public sealed class ConflictServiceTests
 
     private static (ConflictService Service, ScheduleDraft Draft) CreateScenario(int enrollment = 20, int capacity = 40,
         bool twoSections = false, bool includeOffering = true, string timeBlock = TestDataFactory.Block,
-        Instructor? instructor = null, Room? room = null, bool lab = false, int maximumLoad = 2,
+        Instructor? instructor = null, Room? room = null, int maximumLoad = 2,
         bool differentSlots = false, FakeScheduleBlockConfigurationRepository? blocks = null, CourseOffering? suppliedOffering = null)
     {
-        var offering = suppliedOffering ?? TestDataFactory.Offering(enrollment: enrollment, lab: lab);
+        var offering = suppliedOffering ?? TestDataFactory.Offering(enrollment: enrollment);
         var offerings = new FakeOfferingRepository(); if (includeOffering) offerings.Items.Add(offering);
         var instructors = new FakeInstructorRepository(); instructors.Items.Add(instructor ?? TestDataFactory.InstructorFor(maximumLoad: maximumLoad));
-        var rooms = new FakeRoomRepository(); rooms.Items.Add(room ?? TestDataFactory.Room(capacity: capacity, type: lab ? "Lab" : "Lecture"));
+        var rooms = new FakeRoomRepository(); rooms.Items.Add(room ?? TestDataFactory.Room(capacity: capacity));
         var constraints = new FakeConstraintRepository();
-        constraints.Items.AddRange(new[] { "Room capacity", "Avoid instructor time conflicts", "Avoid room conflicts", "Instructor availability", "Room availability", "Instructor qualification", "Required laboratory room", "Required room equipment", "Instructor maximum load" }.Select(TestDataFactory.Rule));
+        constraints.Items.AddRange(new[] { "Room capacity", "Avoid instructor time conflicts", "Avoid room conflicts", "Instructor availability", "Room availability", "Instructor qualification", "Required room equipment", "Instructor maximum load" }.Select(TestDataFactory.Rule));
         var availability = new FakeInstructorAvailabilityRepository();
         var conflictService = new ConflictService(offerings, instructors, rooms, constraints, blocks ?? new(), availability);
         var first = TestDataFactory.Section(offering, timeBlock: timeBlock);
