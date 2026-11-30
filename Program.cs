@@ -99,3 +99,5 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "ScheduleSpark.Api" })).AllowAnonymous();
 app.Run();
+
+public partial class Program { }
