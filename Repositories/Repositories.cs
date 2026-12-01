@@ -67,7 +67,24 @@ public sealed class ScheduleBlockConfigurationRepository(MongoDbContext db) : IS
     public async Task<ScheduleBlockConfiguration> GetOrCreateAsync(string semester)
     {
         var existing = await db.ScheduleBlockConfigurations.Find(x => x.Semester == semester).FirstOrDefaultAsync();
-        if (existing is not null) return existing;
+        if (existing is not null)
+        {
+            var stored = existing.Blocks ?? [];
+            var defaults = UniversityScheduleBlocks.Defaults();
+            existing.Blocks = defaults.Select(rule =>
+            {
+                var prior = stored.FirstOrDefault(block => block.TimeBlock.Equals(rule.TimeBlock, StringComparison.OrdinalIgnoreCase));
+                if (prior is null) return rule;
+                rule.Enabled = rule.Enabled && prior.Enabled;
+                rule.CourseTypes = rule.Enabled
+                    ? prior.CourseTypes.Where(type => rule.CourseTypes.Contains(type, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                    : [];
+                return rule;
+            }).ToList();
+            if (!System.Text.Json.JsonSerializer.Serialize(stored).Equals(System.Text.Json.JsonSerializer.Serialize(existing.Blocks), StringComparison.Ordinal))
+                await db.ScheduleBlockConfigurations.ReplaceOneAsync(x => x.Semester == semester, existing);
+            return existing;
+        }
         var configuration = new ScheduleBlockConfiguration { Semester = semester, Blocks = UniversityScheduleBlocks.Defaults() };
         await db.ScheduleBlockConfigurations.InsertOneAsync(configuration);
         return configuration;

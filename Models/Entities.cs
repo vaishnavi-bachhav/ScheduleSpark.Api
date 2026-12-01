@@ -131,23 +131,51 @@ public sealed class UniversityScheduleBlock
     public string Category { get; set; } = "Normal";
     public List<string> CourseTypes { get; set; } = ["Lecture"];
     public bool Enabled { get; set; } = true;
+    public List<string> AvailableDays { get; set; } = [];
+    public List<string> ReservedDays { get; set; } = [];
+    public string ReservationLabel { get; set; } = "";
 }
 
 public static class UniversityScheduleBlocks
 {
-    public static List<UniversityScheduleBlock> Defaults() =>
-    [
-        new() { TimeBlock = "08:00-09:20", Label = "8:00–9:20 AM" },
-        new() { TimeBlock = "09:20-10:10", Label = "9:20–10:10 AM" },
-        new() { TimeBlock = "10:10-11:30", Label = "10:10–11:30 AM" },
-        new() { TimeBlock = "11:40-13:00", Label = "11:40 AM–1:00 PM" },
-        new() { TimeBlock = "13:30-14:50", Label = "1:30–2:50 PM" },
-        new() { TimeBlock = "15:00-16:20", Label = "3:00–4:20 PM" },
-        new() { TimeBlock = "16:30-17:50", Label = "4:30–5:50 PM" },
-        new() { TimeBlock = "18:00-19:20", Label = "6:00–7:20 PM", Category = "Evening" },
-        new() { TimeBlock = "19:30-20:50", Label = "7:30–8:50 PM", Category = "Evening" },
-        new() { TimeBlock = "ASYNC", Label = "Asynchronous", Category = "Asynchronous" },
-    ];
+    public static List<UniversityScheduleBlock> Defaults()
+    {
+        string[] mwf = ["Monday", "Wednesday", "Friday"];
+        string[] tth = ["Tuesday", "Thursday"];
+        string[] weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+        static UniversityScheduleBlock Block(string time, string label, string[] days, string category = "Normal", string[]? reserved = null, string reservation = "") => new()
+        {
+            TimeBlock = time, Label = label, AvailableDays = [.. days], Category = category,
+            ReservedDays = reserved is null ? [] : [.. reserved], ReservationLabel = reservation,
+            Enabled = days.Length > 0, CourseTypes = days.Length > 0 ? ["Lecture"] : []
+        };
+        return [
+            Block("07:30-08:50", "7:30–8:50 AM", tth),
+            Block("08:00-09:20", "8:00–9:20 AM", mwf),
+            Block("09:00-10:20", "9:00–10:20 AM", tth),
+            Block("09:20-10:10", "9:20–10:10 AM · Not available", []),
+            Block("10:10-11:30", "10:10–11:30 AM", mwf),
+            Block("10:30-11:50", "10:30–11:50 AM", tth),
+            Block("11:40-13:00", "11:40 AM–1:00 PM", mwf),
+            Block("12:00-13:20", "12:00–1:20 PM", tth),
+            Block("13:10-14:30", "1:10–2:30 PM", ["Friday"], reserved: ["Monday", "Wednesday"], reservation: "Reserved for meetings"),
+            Block("13:30-14:50", "1:30–2:50 PM", tth),
+            Block("15:00-16:20", "3:00–4:20 PM", weekdays),
+            Block("16:30-17:50", "4:30–5:50 PM", weekdays),
+            Block("18:00-19:20", "6:00–7:20 PM", weekdays, "Evening"),
+            Block("19:30-20:50", "7:30–8:50 PM", weekdays, "Evening"),
+            new() { TimeBlock = "ASYNC", Label = "Asynchronous", Category = "Asynchronous", AvailableDays = ["Asynchronous"] },
+        ];
+    }
+}
+
+public static class UniversityScheduleRules
+{
+    public static bool IsAvailable(UniversityScheduleBlock block, string day) =>
+        block.Enabled && block.CourseTypes.Contains("Lecture", StringComparer.OrdinalIgnoreCase)
+        && (block.AvailableDays.Count == 0 && !block.ReservedDays.Contains(day, StringComparer.OrdinalIgnoreCase)
+            || block.AvailableDays.Contains(day, StringComparer.OrdinalIgnoreCase))
+        && !block.ReservedDays.Contains(day, StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class ScheduledSection

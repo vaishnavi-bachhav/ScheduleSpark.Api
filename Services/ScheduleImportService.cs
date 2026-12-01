@@ -428,7 +428,8 @@ public sealed class ScheduleImportService(
         var block = blocks.FirstOrDefault(x => x.Enabled && x.TimeBlock.Equals(time, StringComparison.OrdinalIgnoreCase));
         if (block is null || block.CourseTypes.Count == 0) return false;
         var async = block.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase);
-        return async == day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase);
+        return async == day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)
+            && (async || UniversityScheduleRules.IsAvailable(block, day));
     }
 
     private static bool TryNormalizeBlock(string day, string timeBlock, List<UniversityScheduleBlock> blocks, out string normalized, out string error)
@@ -442,6 +443,8 @@ public sealed class ScheduleImportService(
         if (isAsync != day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)) { error = "Use the Asynchronous day only with the asynchronous block."; return false; }
         if (!isAsync && !new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" }.Contains(day, StringComparer.OrdinalIgnoreCase))
         { error = $"'{day}' is not an approved scheduling day."; return false; }
+        if (!isAsync && !UniversityScheduleRules.IsAvailable(approved, day))
+        { error = $"'{approved.Label}' is not available on {day} under the university schedule."; return false; }
         var canonicalDay = isAsync ? "Asynchronous" : new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" }.First(x => x.Equals(day, StringComparison.OrdinalIgnoreCase));
         normalized = $"{canonicalDay} {approved.TimeBlock}";
         return true;

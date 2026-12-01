@@ -41,7 +41,7 @@ public sealed class ScheduleEditServiceTests
 
         Assert.Contains(result.Conflicts, item => item.Code == "INVALID_TIME_BLOCK");
         Assert.Equal("Monday", section.Day);
-        Assert.Equal("09:20-10:10", section.TimeBlock);
+        Assert.Equal(TestDataFactory.Block, section.TimeBlock);
         Assert.Empty(versions.Items);
     }
 

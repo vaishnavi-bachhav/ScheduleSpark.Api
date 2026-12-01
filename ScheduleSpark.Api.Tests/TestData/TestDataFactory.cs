@@ -6,7 +6,7 @@ public static class TestDataFactory
 {
     public const string Fall = "Fall 2026";
     public const string Spring = "Spring 2027";
-    public const string Block = "09:20-10:10";
+    public const string Block = "15:00-16:20";
 
     public static CourseOffering Offering(string courseCode = "CSI 501", string semester = Fall, int enrollment = 20) => new()
     {

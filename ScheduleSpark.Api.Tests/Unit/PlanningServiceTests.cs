@@ -59,6 +59,35 @@ public sealed class PlanningServiceTests
         Assert.Single(catalog.Items);
     }
 
+    [Fact]
+    public async Task SaveInstructorAvailabilityAsync_EnforcesUniversityWeekdayBlocks()
+    {
+        var instructors = new FakeInstructorRepository();
+        instructors.Items.Add(TestDataFactory.InstructorFor());
+        var availability = new FakeInstructorAvailabilityRepository();
+        var service = Create(instructors: instructors, instructorAvailability: availability);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SaveInstructorAvailabilityAsync("instructor-1", TestDataFactory.Fall,
+            new SaveInstructorAvailabilityRequest(["Monday 07:30-08:50"])));
+        var saved = await service.SaveInstructorAvailabilityAsync("instructor-1", TestDataFactory.Fall,
+            new SaveInstructorAvailabilityRequest(["Tuesday 07:30-08:50", "Thursday 12:00-13:20"]));
+
+        Assert.Equal(["Tuesday 07:30-08:50", "Thursday 12:00-13:20"], saved.AvailableBlocks);
+    }
+
+    [Fact]
+    public async Task SaveRoomAvailabilityAsync_RejectsReservedMeetingTime()
+    {
+        var rooms = new FakeRoomRepository();
+        rooms.Items.Add(TestDataFactory.Room());
+        var service = new PlanningService(new FakeOfferingRepository(), new FakeInstructorRepository(), rooms,
+            new FakeConstraintRepository(), new FakeScheduleBlockConfigurationRepository(), new FakeInstructorAvailabilityRepository(),
+            new FakeRoomSemesterAvailabilityRepository());
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SaveRoomAvailabilityAsync("room-1", TestDataFactory.Fall,
+            new SaveRoomAvailabilityRequest(["Wednesday 13:10-14:30"])));
+    }
+
     private static PlanningService Create(FakeOfferingRepository? offerings = null, FakeInstructorRepository? instructors = null,
         FakeRoomRepository? rooms = null, FakeConstraintRepository? constraints = null, FakeInstructorAvailabilityRepository? instructorAvailability = null,
         FakeCourseCatalogRepository? catalog = null) => new(

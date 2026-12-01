@@ -26,13 +26,13 @@ public sealed class SchedulingApiTests
             await services.GetRequiredService<IInstructorRepository>().AddAsync(instructor);
             await services.GetRequiredService<IInstructorAvailabilityRepository>().SaveAsync(new InstructorSemesterAvailability
             {
-                InstructorId = instructor.Id, Semester = offering.Semester, AvailableBlocks = ["Monday 09:20-10:10"]
+                InstructorId = instructor.Id, Semester = offering.Semester, AvailableBlocks = ["Monday 15:00-16:20"]
             });
             var room = new Room { RoomNumber = "IT-680", Capacity = 30, RoomType = "Lecture", Equipment = [] };
             await services.GetRequiredService<IRoomRepository>().AddAsync(room);
             await services.GetRequiredService<IRoomSemesterAvailabilityRepository>().SaveAsync(new RoomSemesterAvailability
             {
-                RoomId = room.Id, Semester = offering.Semester, AvailableBlocks = ["Monday 09:20-10:10"]
+                RoomId = room.Id, Semester = offering.Semester, AvailableBlocks = ["Monday 15:00-16:20"]
             });
         }
 

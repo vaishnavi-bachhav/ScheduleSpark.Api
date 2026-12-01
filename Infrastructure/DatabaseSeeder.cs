@@ -864,6 +864,8 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         foreach (var instructor in instructors)
         {
+            instructor.AvailableBlocks = NormalizeUniversityBlocks(instructor.AvailableBlocks);
+            instructor.PreferredTimeBlocks = NormalizeUniversityBlocks(instructor.PreferredTimeBlocks);
             var existing = await db.Instructors
                 .Find(x => x.Name == instructor.Name)
                 .FirstOrDefaultAsync();
@@ -1050,6 +1052,7 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         foreach (var room in rooms)
         {
+            room.AvailableBlocks = NormalizeUniversityBlocks(room.AvailableBlocks);
             var existing = await db.Rooms
                 .Find(x => x.RoomNumber == room.RoomNumber)
                 .FirstOrDefaultAsync();
@@ -1096,6 +1099,23 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         "Friday 09:20-10:10",
         "Friday 10:10-11:30"
         ];
+    }
+
+    private static List<string> NormalizeUniversityBlocks(IEnumerable<string> selections)
+    {
+        var blocks = UniversityScheduleBlocks.Defaults();
+        var normalized = new List<string>();
+        foreach (var selection in selections)
+        {
+            var separator = selection.IndexOf(' ');
+            if (separator < 0) continue;
+            var day = selection[..separator];
+            var timeBlock = selection[(separator + 1)..];
+            var block = blocks.FirstOrDefault(item => item.TimeBlock.Equals(timeBlock, StringComparison.OrdinalIgnoreCase));
+            if (block is not null && UniversityScheduleRules.IsAvailable(block, day))
+                normalized.Add($"{day} {block.TimeBlock}");
+        }
+        return normalized.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static List<string> LabRoomBlocks()

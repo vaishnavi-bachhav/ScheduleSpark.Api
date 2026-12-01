@@ -68,6 +68,45 @@ public sealed class ConflictServiceTests
         Assert.Contains(details, item => item.Code == "INVALID_TIME_BLOCK");
     }
 
+    [Theory]
+    [InlineData("Monday", "09:00-10:20")]
+    [InlineData("Tuesday", "08:00-09:20")]
+    [InlineData("Monday", "13:10-14:30")]
+    [InlineData("Monday", "07:30-08:50")]
+    public async Task ValidateAsync_RejectsWeekdayPatternOutsideUniversityRules(string day, string timeBlock)
+    {
+        var (service, draft) = CreateScenario(timeBlock: timeBlock);
+        draft.Sections[0].Day = day;
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.Contains(details, item => item.Code == "INVALID_TIME_BLOCK" && item.Category == "University schedule");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_AllowsFridayEarlyAfternoonBlock()
+    {
+        var (service, draft) = CreateScenario(timeBlock: "13:10-14:30");
+        draft.Sections[0].Day = "Friday";
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.DoesNotContain(details, item => item.Code == "INVALID_TIME_BLOCK");
+    }
+
+    [Theory]
+    [InlineData("Tuesday", "07:30-08:50")]
+    [InlineData("Thursday", "12:00-13:20")]
+    public async Task ValidateAsync_AllowsUniversityBlocksOnAssignedDays(string day, string timeBlock)
+    {
+        var (service, draft) = CreateScenario(timeBlock: timeBlock);
+        draft.Sections[0].Day = day;
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.DoesNotContain(details, item => item.Code == "INVALID_TIME_BLOCK");
+    }
+
     [Fact]
     public async Task ValidateAsync_ReportsDisabledUniversityBlock()
     {

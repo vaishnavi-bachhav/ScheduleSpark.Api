@@ -55,7 +55,7 @@ public sealed class SemesterManagementService(ISemesterRepository semesters, IOf
         if (source is not null && request.CopyUniversityBlocks)
         {
             var sourceBlocks = await blockConfigurations.GetOrCreateAsync(source.Name);
-            targetBlocks.Blocks = sourceBlocks.Blocks.Select(block => new UniversityScheduleBlock { TimeBlock = block.TimeBlock, Label = block.Label, Category = block.Category, CourseTypes = [.. block.CourseTypes], Enabled = block.Enabled }).ToList();
+            targetBlocks.Blocks = sourceBlocks.Blocks.Select(block => new UniversityScheduleBlock { TimeBlock = block.TimeBlock, Label = block.Label, Category = block.Category, CourseTypes = [.. block.CourseTypes], Enabled = block.Enabled, AvailableDays = [.. block.AvailableDays], ReservedDays = [.. block.ReservedDays], ReservationLabel = block.ReservationLabel }).ToList();
             await blockConfigurations.UpdateAsync(targetBlocks);
         }
         var constraintsToCopy = source is not null && request.CopyConstraints
@@ -106,7 +106,7 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
         {
             var semesterRooms = await roomSemesterAvailability.GetBySemesterAsync(semester);
             foreach (var room in roomList)
-                room.AvailableBlocks = semesterRooms.FirstOrDefault(item => item.RoomId == room.Id)?.AvailableBlocks ?? [];
+                room.AvailableBlocks = NormalizeAvailability(semesterRooms.FirstOrDefault(item => item.RoomId == room.Id)?.AvailableBlocks ?? [], scheduleBlocks);
         }
         return new
         {
@@ -133,6 +133,7 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
             var canonicalTime = SchedulingAvailability.CanonicalTimeBlock(timeBlock);
             var approved = configuration.Blocks.FirstOrDefault(block => block.Enabled && block.TimeBlock.Equals(canonicalTime, StringComparison.OrdinalIgnoreCase) && block.CourseTypes.Count > 0 && !block.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase));
             if (approved is null) throw new ArgumentException($"The selected block '{selection}' is disabled or not approved for {semester}.");
+            if (!UniversityScheduleRules.IsAvailable(approved, day)) throw new ArgumentException($"{approved.Label} is not available on {day} under the university schedule.");
             var canonicalDay = CanonicalDay(day);
             normalized.Add($"{canonicalDay} {approved.TimeBlock}");
         }
@@ -155,6 +156,7 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
             if (approved is null) continue;
             var asynchronous = approved.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase);
             if (asynchronous != day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!asynchronous && !UniversityScheduleRules.IsAvailable(approved, day)) continue;
             normalized.Add($"{(asynchronous ? "Asynchronous" : CanonicalDay(day))} {approved.TimeBlock}");
         }
         return normalized.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -180,6 +182,7 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
             var isAsyncBlock = approved.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase);
             if (isAsyncBlock != day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Asynchronous blocks must use the Asynchronous day, and physical blocks must use a weekday.");
+            if (!isAsyncBlock && !UniversityScheduleRules.IsAvailable(approved, day)) throw new ArgumentException($"{approved.Label} is not available on {day} under the university schedule.");
             var canonicalDay = isAsyncBlock ? "Asynchronous" : CanonicalDay(day);
             normalized.Add($"{canonicalDay} {approved.TimeBlock}");
         }
@@ -203,6 +206,7 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
                 var canonicalTime = SchedulingAvailability.CanonicalTimeBlock(timeBlock);
                 var approved = configuration.Blocks.FirstOrDefault(block => block.Enabled && block.TimeBlock.Equals(canonicalTime, StringComparison.OrdinalIgnoreCase) && block.CourseTypes.Count > 0 && !block.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase));
                 if (approved is null) throw new ArgumentException($"Preferred block '{selection}' is not enabled for {semester}.");
+                if (!UniversityScheduleRules.IsAvailable(approved, day)) throw new ArgumentException($"Preferred block '{selection}' is not available under the university schedule.");
                 return $"{CanonicalDay(day)} {approved.TimeBlock}";
             }).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -221,8 +225,9 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
         {
             var selected = submitted.FirstOrDefault(x => x.TimeBlock == block.TimeBlock);
             if (selected is null) { configured.Add(block); continue; }
-            var courseTypes = (selected.CourseTypes ?? []).Where(type => type == "Lecture").Distinct().ToList();
-            if (selected.Enabled && courseTypes.Count == 0)
+            var enabled = block.Enabled && selected.Enabled;
+            var courseTypes = enabled ? (selected.CourseTypes ?? []).Where(type => type == "Lecture").Distinct().ToList() : [];
+            if (enabled && courseTypes.Count == 0)
                 throw new ArgumentException($"Choose Lecture for {block.Label}.");
             configured.Add(new UniversityScheduleBlock
             {
@@ -230,7 +235,10 @@ public sealed class PlanningService(IOfferingRepository offerings, IInstructorRe
                 Label = block.Label,
                 Category = block.Category,
                 CourseTypes = courseTypes,
-                Enabled = selected.Enabled
+                Enabled = enabled,
+                AvailableDays = block.AvailableDays,
+                ReservedDays = block.ReservedDays,
+                ReservationLabel = block.ReservationLabel
             });
         }
         if (submitted.Any(x => !defaults.Any(block => block.TimeBlock == x.TimeBlock)))
@@ -315,7 +323,8 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
                     if (!SchedulingAvailability.TryParse(instructorBlock, out var day, out var timeBlock)) continue;
                     timeBlock = SchedulingAvailability.CanonicalTimeBlock(timeBlock);
                     const string courseType = "Lecture";
-                    if (!approvedBlocks.Any(block => block.Enabled && block.TimeBlock == timeBlock && block.CourseTypes.Contains(courseType))) continue;
+                    var approvedBlock = approvedBlocks.FirstOrDefault(block => block.Enabled && block.TimeBlock == timeBlock && block.CourseTypes.Contains(courseType));
+                    if (approvedBlock is null || (!timeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase) && !UniversityScheduleRules.IsAvailable(approvedBlock, day))) continue;
                     var slot = SchedulingAvailability.SlotKey(day, timeBlock);
                     var isAsynchronous = timeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase);
                     if (!isAsynchronous && assignedInstructors.Contains((instructor.Id, slot))) continue;
@@ -417,6 +426,8 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             if (approvedBlock is null || (isAsynchronous != section.Day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)))
                 conflicts.Add(new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = section.CourseCode, Category = "Unapproved time block", Message = $"{section.CourseCode}: {section.TimeBlock} is not an enabled university block for {courseType.ToLowerInvariant()} courses in {draft.Semester}.", SuggestedAction = "Choose an enabled university scheduling block for this course type." });
             var meetingDays = section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day];
+            if (approvedBlock is not null && !isAsynchronous && meetingDays.Any(day => !UniversityScheduleRules.IsAvailable(approvedBlock, day)))
+                conflicts.Add(new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = section.CourseCode, Category = "University schedule", Message = $"{section.CourseCode}: {section.TimeBlock} is not available on every selected meeting day ({string.Join(", ", meetingDays)}).", SuggestedAction = "Choose a time block allowed by the university for all meeting days." });
             var instructor = instructorsList.FirstOrDefault(x => x.Id == section.InstructorId);
             List<string> availableBlocks = [];
             if (instructor is not null)
@@ -700,6 +711,8 @@ public sealed class ScheduleEditService(IDraftService drafts, IConflictService c
         var isAsynchronous = approvedBlock?.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase) == true;
         if (approvedBlock is null || (isAsynchronous != assignmentDay.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)))
             return (draft, [new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = courseCode, Category = "Unapproved time block", Message = $"{request.TimeBlock} is not an enabled university block for {courseType.ToLowerInvariant()} courses in {draft.Semester}.", SuggestedAction = "Choose an enabled university scheduling block for this course type." }]);
+        if (!isAsynchronous && requestedDays.Any(day => !UniversityScheduleRules.IsAvailable(approvedBlock, day)))
+            return (draft, [new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = courseCode, Category = "University schedule", Message = $"{request.TimeBlock} is not available on every selected meeting day ({string.Join(", ", requestedDays)}).", SuggestedAction = "Choose a time block allowed by the university for all meeting days." }]);
 
         var instructor = await instructors.GetAsync(request.InstructorId);
         var room = await rooms.GetAsync(request.RoomId);
