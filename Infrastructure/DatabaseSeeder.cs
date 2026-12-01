@@ -225,14 +225,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             QualifiedCourses =
             ["CSI 521", "CSI 529", "CSI 509"],
             PreferredCourses =
-            ["CSI 529"],
-            PreferredTimeBlocks = ["Tuesday 13:30-14:50", "Thursday 13:30-14:50"],
+            ["CSI 521", "CSI 529"],
+            PreferredTimeBlocks = ["Tuesday 15:00-16:20", "Thursday 15:00-16:20"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
-                "Tuesday 13:30-14:50",
+                "Tuesday 15:00-16:20",
                 "Wednesday 10:10-11:30",
-                "Thursday 13:30-14:50",
+                "Thursday 15:00-16:20",
                 "Friday 10:10-11:30"
             ],
             MaximumCourseLoad = 2,
@@ -248,13 +248,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             ["CSI 535", "CSI 536", "CSI 531"],
             PreferredCourses =
             ["CSI 535"],
-            PreferredTimeBlocks = ["Tuesday 09:00-10:20", "Thursday 09:00-10:20"],
+            PreferredTimeBlocks = ["Monday 16:30-17:50", "Monday 18:00-19:20"],
             AvailableBlocks =
             [
-                "Monday 15:00-16:20",
+                "Monday 16:30-17:50",
+                "Monday 18:00-19:20",
                 "Tuesday 09:00-10:20",
                 "Tuesday 15:00-16:20",
-                "Wednesday 15:00-16:20",
                 "Thursday 09:00-10:20",
                 "Thursday 15:00-16:20"
             ],
