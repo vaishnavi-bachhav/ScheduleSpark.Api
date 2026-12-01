@@ -192,12 +192,6 @@ public sealed class DatabaseSeeder(MongoDbContext db)
     }
     private async Task SeedInstructorsAsync()
     {
-        var legacyInstructorNames = new[]
-        {
-            "Jeff Offutt", "Maryam Arab", "Shashank Arora", "Pradeep K. Atrey", "Petko Bogdanov",
-            "Ming-Ching Chang", "Jeong-Hyon Hwang", "Xin Li", "Sherry Sahebi", "Vladimir Kuperman",
-            "Michael Phipps", "Abram Magner", "Paliath Narendran", "Mariya Zheleva"
-        };
         var instructors = new List<Instructor>
         {
         new()
@@ -209,10 +203,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             ["CSI 519", "CSI 500"],
             PreferredCourses =
             ["CSI 519"],
-            PreferredTimeBlocks = ["Monday 10:10-11:30"],
+            PreferredTimeBlocks = ["Monday 10:10-11:30", "Wednesday 10:10-11:30"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
+                "Monday 16:30-17:50",
+                "Monday 18:00-19:20",
+                "Tuesday 15:00-16:20",
                 "Wednesday 10:10-11:30",
                 "Thursday 15:00-16:20"
             ],
@@ -229,12 +226,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             ["CSI 521", "CSI 529", "CSI 509"],
             PreferredCourses =
             ["CSI 529"],
-            PreferredTimeBlocks = ["Tuesday 13:30-14:50"],
+            PreferredTimeBlocks = ["Tuesday 13:30-14:50", "Thursday 13:30-14:50"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
                 "Tuesday 13:30-14:50",
-                "Thursday 10:30-11:50"
+                "Wednesday 10:10-11:30",
+                "Thursday 13:30-14:50",
+                "Friday 10:10-11:30"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = false
@@ -249,11 +248,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             ["CSI 535", "CSI 536", "CSI 531"],
             PreferredCourses =
             ["CSI 535"],
-            PreferredTimeBlocks = ["Tuesday 09:00-10:20"],
+            PreferredTimeBlocks = ["Tuesday 09:00-10:20", "Thursday 09:00-10:20"],
             AvailableBlocks =
             [
+                "Monday 15:00-16:20",
                 "Tuesday 09:00-10:20",
+                "Tuesday 15:00-16:20",
                 "Wednesday 15:00-16:20",
+                "Thursday 09:00-10:20",
                 "Thursday 15:00-16:20"
             ],
             MaximumCourseLoad = 2,
@@ -269,11 +271,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             ["CSI 531", "CSI 535", "CSI 536"],
             PreferredCourses =
             ["CSI 531", "CSI 536"],
-            PreferredTimeBlocks = ["Monday 15:00-16:20"],
+            PreferredTimeBlocks = ["Monday 15:00-16:20", "Monday 16:30-17:50"],
             AvailableBlocks =
             [
                 "Monday 15:00-16:20",
+                "Monday 16:30-17:50",
                 "Wednesday 15:00-16:20",
+                "Wednesday 16:30-17:50",
                 "Friday 10:10-11:30"
             ],
             MaximumCourseLoad = 2,
@@ -289,11 +293,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             ["CSI 531", "CSI 536", "CSI 529"],
             PreferredCourses =
             ["CSI 531", "CSI 536"],
-            PreferredTimeBlocks = ["Tuesday 15:00-16:20"],
+            PreferredTimeBlocks = ["Tuesday 15:00-16:20", "Thursday 15:00-16:20"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
                 "Tuesday 15:00-16:20",
+                "Wednesday 10:10-11:30",
+                "Thursday 15:00-16:20",
                 "Thursday 13:30-14:50"
             ],
             MaximumCourseLoad = 2,
@@ -488,10 +494,8 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             instructor.AvailableBlocks = NormalizeUniversityBlocks(instructor.AvailableBlocks);
             instructor.PreferredTimeBlocks = NormalizeUniversityBlocks(instructor.PreferredTimeBlocks);
             var existing = existingInstructors.FirstOrDefault(item =>
-                item.Name.Equals(legacyInstructorNames[index], StringComparison.OrdinalIgnoreCase))
-                ?? existingInstructors.FirstOrDefault(item =>
-                    item.Name.Equals(instructor.Name, StringComparison.OrdinalIgnoreCase)
-                    || item.Email.Equals(instructor.Email, StringComparison.OrdinalIgnoreCase));
+                item.Name.Equals(instructor.Name, StringComparison.OrdinalIgnoreCase)
+                || item.Email.Equals(instructor.Email, StringComparison.OrdinalIgnoreCase));
 
             if (existing is null)
             {

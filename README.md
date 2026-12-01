@@ -127,7 +127,7 @@ dotnet run ScheduleSpark.sln
 
 ## Startup data
 
-At startup, `DatabaseSeeder` creates or updates the sample Fall 2026 offerings and rooms, inserts missing default constraints, and migrates two legacy constraint names. It seeds 14 synthetic instructors using only the seeded course list and approved university time blocks. Existing records that match the prior hardcoded sample instructor names are migrated to those synthetic profiles in place, preserving their IDs and refreshing their seeded semester availability. Other instructor profiles are preserved. Approved schedule blocks are managed separately; configure them in the frontend under **Planning Workspace → University Blocks** before saving instructor availability or generating a schedule.
+At startup, `DatabaseSeeder` creates or updates the sample Fall 2026 offerings and rooms, inserts missing default constraints, and migrates two legacy constraint names. It seeds 14 synthetic instructors using only the seeded course list and approved university time blocks. Seeded instructor profiles are matched by their synthetic names or email addresses; other instructor profiles are preserved. Approved schedule blocks are managed separately; configure them in the frontend under **Planning Workspace → University Blocks** before saving instructor availability or generating a schedule.
 
 The seed records are sample data for development and demonstration. Review or remove sample data before using a production database. Keep production connection strings and credentials out of source control, and use a dedicated MongoDB database for each environment.
 
