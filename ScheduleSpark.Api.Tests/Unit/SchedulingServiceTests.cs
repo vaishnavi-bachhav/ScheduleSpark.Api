@@ -51,6 +51,38 @@ public sealed class SchedulingServiceTests
         Assert.Equal("Instructor unassigned", section.InstructorName);
     }
 
+    [Fact]
+    public async Task GenerateDraftAsync_LimitsEachDayAndBlockToFourCourses()
+    {
+        var offerings = new FakeOfferingRepository();
+        var instructors = new FakeInstructorRepository();
+        var rooms = new FakeRoomRepository();
+        for (var index = 0; index < 5; index++)
+        {
+            var courseCode = $"CSI {700 + index}";
+            offerings.Items.Add(TestDataFactory.Offering(courseCode));
+            instructors.Items.Add(new Instructor
+            {
+                Id = $"instructor-{index}", Name = $"Instructor {index}", QualifiedCourses = [courseCode],
+                MaximumCourseLoad = 5, AvailableBlocks = ["Monday 15:00-16:20"]
+            });
+            rooms.Items.Add(new Room
+            {
+                Id = $"room-{index}", RoomNumber = $"Room {index}", Capacity = 40, RoomType = "Lecture",
+                AvailableBlocks = ["Monday 15:00-16:20"]
+            });
+        }
+        var service = new SchedulingService(offerings, instructors, rooms, new FakeConstraintRepository(), new FakeConflictService(),
+            new FakeDraftRepository(), new FakeScheduleBlockConfigurationRepository(), new FakeInstructorAvailabilityRepository());
+
+        var draft = await service.GenerateDraftAsync(new GenerateDraftRequest(TestDataFactory.Fall, []));
+
+        Assert.Equal(4, draft.Sections.Count(section => section.TimeBlock == "15:00-16:20"));
+        Assert.Single(draft.Sections, section => string.IsNullOrEmpty(section.TimeBlock));
+        Assert.Equal(4, draft.Sections.Where(section => section.TimeBlock == "15:00-16:20").Select(section => section.InstructorId).Distinct().Count());
+        Assert.Equal(4, draft.Sections.Where(section => section.TimeBlock == "15:00-16:20").Select(section => section.RoomId).Distinct().Count());
+    }
+
     private static FakeOfferingRepository WithOffering(CourseOffering offering) { var repository = new FakeOfferingRepository(); repository.Items.Add(offering); return repository; }
 
     private static (SchedulingService Service, FakeInstructorRepository Instructors) Create(FakeOfferingRepository? offerings = null,

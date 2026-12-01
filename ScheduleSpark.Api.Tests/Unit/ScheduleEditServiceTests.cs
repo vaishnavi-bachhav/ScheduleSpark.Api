@@ -46,6 +46,38 @@ public sealed class ScheduleEditServiceTests
     }
 
     [Fact]
+    public async Task EditSectionAsync_SavesExtendedMeetingDuration()
+    {
+        var offering = TestDataFactory.Offering();
+        var draft = new ScheduleDraft { Semester = TestDataFactory.Fall, Sections = [TestDataFactory.Section(offering)] };
+        var repo = new FakeDraftRepository(); await repo.AddAsync(draft);
+        var service = new ScheduleEditService(new DraftService(repo, new FakeDraftVersionRepository()), new FakeConflictService(),
+            new FakeInstructorRepository(), new FakeRoomRepository(), new FakeScheduleBlockConfigurationRepository());
+
+        var result = await service.EditSectionAsync(draft.Id, offering.CourseCode, new EditScheduleSectionRequest("", "", "Tuesday", "16:30-17:50", MeetingDays: ["Tuesday"], DurationMinutes: UniversityScheduleRules.ExtendedMeetingDurationMinutes));
+
+        Assert.NotNull(result.Draft);
+        Assert.Equal(UniversityScheduleRules.ExtendedMeetingDurationMinutes, Assert.Single(result.Draft.Sections).DurationMinutes);
+    }
+
+    [Fact]
+    public async Task EditSectionAsync_RejectsExtendedMeetingWithoutConsecutiveBlock()
+    {
+        var offering = TestDataFactory.Offering();
+        var draft = new ScheduleDraft { Semester = TestDataFactory.Fall, Sections = [TestDataFactory.Section(offering)] };
+        var repo = new FakeDraftRepository(); await repo.AddAsync(draft);
+        var versions = new FakeDraftVersionRepository();
+        var service = new ScheduleEditService(new DraftService(repo, versions), new FakeConflictService(),
+            new FakeInstructorRepository(), new FakeRoomRepository(), new FakeScheduleBlockConfigurationRepository());
+
+        var result = await service.EditSectionAsync(draft.Id, offering.CourseCode, new EditScheduleSectionRequest("", "", "Monday", "08:00-09:20", MeetingDays: ["Monday"], DurationMinutes: UniversityScheduleRules.ExtendedMeetingDurationMinutes));
+
+        Assert.Contains(result.Conflicts, item => item.Code == "INVALID_TIME_BLOCK" && item.Category == "Meeting duration");
+        Assert.Equal(TestDataFactory.Block, Assert.Single(draft.Sections).TimeBlock);
+        Assert.Empty(versions.Items);
+    }
+
+    [Fact]
     public async Task EditSectionAsync_ReturnsNotFoundWhenDraftDoesNotExist()
     {
         var service = new ScheduleEditService(new DraftService(new FakeDraftRepository(), new FakeDraftVersionRepository()), new FakeConflictService(),

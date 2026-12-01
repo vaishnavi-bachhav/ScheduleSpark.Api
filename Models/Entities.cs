@@ -171,11 +171,46 @@ public static class UniversityScheduleBlocks
 
 public static class UniversityScheduleRules
 {
+    public const int MaximumParallelCoursesPerBlock = 4;
+    public const int StandardMeetingDurationMinutes = 80;
+    public const int ExtendedMeetingDurationMinutes = 170;
+
     public static bool IsAvailable(UniversityScheduleBlock block, string day) =>
         block.Enabled && block.CourseTypes.Contains("Lecture", StringComparer.OrdinalIgnoreCase)
         && (block.AvailableDays.Count == 0 && !block.ReservedDays.Contains(day, StringComparer.OrdinalIgnoreCase)
             || block.AvailableDays.Contains(day, StringComparer.OrdinalIgnoreCase))
         && !block.ReservedDays.Contains(day, StringComparer.OrdinalIgnoreCase);
+
+    public static List<UniversityScheduleBlock>? GetMeetingBlocks(string startTimeBlock, string day, int durationMinutes, IEnumerable<UniversityScheduleBlock> blocks)
+    {
+        var available = blocks.Where(block => IsAvailable(block, day)).ToList();
+        var start = available.FirstOrDefault(block => block.TimeBlock.Equals(startTimeBlock, StringComparison.OrdinalIgnoreCase));
+        if (start is null) return null;
+        if (durationMinutes == StandardMeetingDurationMinutes) return [start];
+        if (durationMinutes != ExtendedMeetingDurationMinutes || !TryGetTimes(start.TimeBlock, out var startMinute, out var endMinute)
+            || endMinute - startMinute != StandardMeetingDurationMinutes) return null;
+
+        var next = available.FirstOrDefault(block => TryGetTimes(block.TimeBlock, out var nextStart, out var nextEnd)
+            && nextStart == endMinute + 10 && nextEnd - nextStart == StandardMeetingDurationMinutes);
+        return next is null ? null : [start, next];
+    }
+
+    private static bool TryGetTimes(string timeBlock, out int start, out int end)
+    {
+        start = end = 0;
+        var parts = timeBlock.Split('-', StringSplitOptions.TrimEntries);
+        return parts.Length == 2 && TryGetMinute(parts[0], out start) && TryGetMinute(parts[1], out end);
+    }
+
+    private static bool TryGetMinute(string time, out int minute)
+    {
+        minute = 0;
+        var parts = time.Split(':');
+        if (parts.Length != 2 || !int.TryParse(parts[0], out var hour) || !int.TryParse(parts[1], out var minutes)
+            || hour is < 0 or > 23 || minutes is < 0 or > 59) return false;
+        minute = hour * 60 + minutes;
+        return true;
+    }
 }
 
 public sealed class ScheduledSection
@@ -190,6 +225,7 @@ public sealed class ScheduledSection
     public string Day { get; set; } = "";
     public List<string> MeetingDays { get; set; } = [];
     public string TimeBlock { get; set; } = "";
+    public int DurationMinutes { get; set; } = UniversityScheduleRules.StandardMeetingDurationMinutes;
 }
 
 public sealed class ScheduleDraft : MongoEntity

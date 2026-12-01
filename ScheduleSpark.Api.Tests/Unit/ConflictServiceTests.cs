@@ -108,6 +108,67 @@ public sealed class ConflictServiceTests
     }
 
     [Fact]
+    public async Task ValidateAsync_RequiresInstructorAndRoomAvailabilityForBothExtendedBlocks()
+    {
+        var (service, draft) = CreateScenario(timeBlock: "15:00-16:20");
+        draft.Sections[0].DurationMinutes = UniversityScheduleRules.ExtendedMeetingDurationMinutes;
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.Contains(details, item => item.Code == "INSTRUCTOR_UNAVAILABLE");
+        Assert.Contains(details, item => item.Code == "ROOM_UNAVAILABLE");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ReportsOverlapWithSecondBlockOfExtendedMeeting()
+    {
+        var (service, draft) = CreateScenario(twoSections: true, timeBlock: "15:00-16:20");
+        draft.Sections[0].DurationMinutes = UniversityScheduleRules.ExtendedMeetingDurationMinutes;
+        draft.Sections[1].TimeBlock = "16:30-17:50";
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.Contains(details, item => item.Code == "INSTRUCTOR_OVERLAP");
+        Assert.Contains(details, item => item.Code == "ROOM_OVERLAP");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_RejectsExtendedMeetingAcrossNonconsecutiveBlocks()
+    {
+        var (service, draft) = CreateScenario(timeBlock: "08:00-09:20");
+        draft.Sections[0].DurationMinutes = UniversityScheduleRules.ExtendedMeetingDurationMinutes;
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.Contains(details, item => item.Code == "INVALID_TIME_BLOCK" && item.Category == "Meeting duration");
+    }
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    public async Task ValidateAsync_EnforcesFourParallelCoursesPerDayAndBlock(int courseCount, bool expectLimitConflict)
+    {
+        var (service, draft) = CreateParallelScenario(courseCount);
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.Equal(expectLimitConflict, details.Any(item => item.Code == "PARALLEL_COURSE_LIMIT"));
+    }
+
+    [Fact]
+    public async Task ValidateAsync_AppliesParallelLimitToSecondBlockOfExtendedMeeting()
+    {
+        var (service, draft) = CreateParallelScenario(5);
+        draft.Sections[0].DurationMinutes = UniversityScheduleRules.ExtendedMeetingDurationMinutes;
+        draft.Sections[0].TimeBlock = "15:00-16:20";
+        foreach (var section in draft.Sections.Skip(1)) section.TimeBlock = "16:30-17:50";
+
+        var details = await service.ValidateDetailedAsync(draft);
+
+        Assert.Contains(details, item => item.Code == "PARALLEL_COURSE_LIMIT" && item.Message.Contains("16:30-17:50", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ValidateAsync_ReportsDisabledUniversityBlock()
     {
         var config = new FakeScheduleBlockConfigurationRepository();
@@ -198,5 +259,25 @@ public sealed class ConflictServiceTests
             sections.Add(second);
         }
         return (conflictService, new ScheduleDraft { Semester = TestDataFactory.Fall, Sections = sections });
+    }
+
+    private static (ConflictService Service, ScheduleDraft Draft) CreateParallelScenario(int courseCount)
+    {
+        var offerings = new FakeOfferingRepository();
+        var sections = new List<ScheduledSection>();
+        for (var index = 0; index < courseCount; index++)
+        {
+            var offering = TestDataFactory.Offering($"CSI {600 + index}");
+            offerings.Items.Add(offering);
+            var section = TestDataFactory.Section(offering);
+            section.InstructorId = $"instructor-{index}";
+            section.RoomId = $"room-{index}";
+            sections.Add(section);
+        }
+        var rules = new FakeConstraintRepository();
+        rules.Items.AddRange([TestDataFactory.Rule("Avoid instructor time conflicts"), TestDataFactory.Rule("Avoid room conflicts")]);
+        var service = new ConflictService(offerings, new FakeInstructorRepository(), new FakeRoomRepository(), rules,
+            new FakeScheduleBlockConfigurationRepository(), new FakeInstructorAvailabilityRepository());
+        return (service, new ScheduleDraft { Semester = TestDataFactory.Fall, Sections = sections });
     }
 }

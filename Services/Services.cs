@@ -293,6 +293,7 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
         var instructorLoads = ins.ToDictionary(x => x.Id, _ => 0);
         var assignedInstructors = new HashSet<(string InstructorId, string Slot)>();
         var occupiedRooms = new HashSet<(string RoomId, string Slot)>();
+        var parallelCoursesBySlot = new Dictionary<(string Day, string TimeBlock), int>();
         foreach (var (course, sectionNumber) in selectedSections)
         {
             var instructorCandidates = ins
@@ -328,6 +329,7 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
                     var slot = SchedulingAvailability.SlotKey(day, timeBlock);
                     var isAsynchronous = timeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase);
                     if (!isAsynchronous && assignedInstructors.Contains((instructor.Id, slot))) continue;
+                    if (!isAsynchronous && parallelCoursesBySlot.GetValueOrDefault((day, timeBlock)) >= UniversityScheduleRules.MaximumParallelCoursesPerBlock) continue;
 
                     if (isAsynchronous)
                     {
@@ -355,6 +357,7 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
                 if (!chosen.Value.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase))
                 {
                     assignedInstructors.Add((chosen.Value.Instructor.Id, slot));
+                    parallelCoursesBySlot[(chosen.Value.Day, chosen.Value.TimeBlock)] = parallelCoursesBySlot.GetValueOrDefault((chosen.Value.Day, chosen.Value.TimeBlock)) + 1;
                     if (chosen.Value.Room is not null) occupiedRooms.Add((chosen.Value.Room.Id, slot));
                 }
             }
@@ -369,6 +372,7 @@ public sealed class SchedulingService(IOfferingRepository offerings, IInstructor
                 RoomNumber = chosen?.Room?.RoomNumber ?? (chosen?.TimeBlock == "ASYNC" ? "Online / asynchronous" : "Room unassigned"),
                 Day = chosen?.Day ?? "",
                 TimeBlock = chosen?.TimeBlock ?? "",
+                DurationMinutes = UniversityScheduleRules.StandardMeetingDurationMinutes,
             });
         }
         var validationErrors = await conflicts.ValidateDetailedAsync(draft);
@@ -428,6 +432,11 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             var meetingDays = section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day];
             if (approvedBlock is not null && !isAsynchronous && meetingDays.Any(day => !UniversityScheduleRules.IsAvailable(approvedBlock, day)))
                 conflicts.Add(new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = section.CourseCode, Category = "University schedule", Message = $"{section.CourseCode}: {section.TimeBlock} is not available on every selected meeting day ({string.Join(", ", meetingDays)}).", SuggestedAction = "Choose a time block allowed by the university for all meeting days." });
+            var occupiedBlocks = approvedBlock is null || isAsynchronous ? [] : UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, meetingDays.FirstOrDefault() ?? section.Day, section.DurationMinutes, approvedBlocks);
+            if (isAsynchronous && section.DurationMinutes != UniversityScheduleRules.StandardMeetingDurationMinutes
+                || !isAsynchronous && (section.DurationMinutes is not (UniversityScheduleRules.StandardMeetingDurationMinutes or UniversityScheduleRules.ExtendedMeetingDurationMinutes) || occupiedBlocks is null
+                    || meetingDays.Any(day => UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) is null)))
+                conflicts.Add(new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = section.CourseCode, Category = "Meeting duration", Message = $"{section.CourseCode}: a {section.DurationMinutes}-minute meeting cannot fit consecutively from {section.TimeBlock} on every selected day.", SuggestedAction = "Choose a start time with two consecutive university blocks, or select the 1 hour 20 minute duration." });
             var instructor = instructorsList.FirstOrDefault(x => x.Id == section.InstructorId);
             List<string> availableBlocks = [];
             if (instructor is not null)
@@ -439,12 +448,12 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             if (course is null) conflicts.Add(new ConflictDetail { Code = "COURSE_NOT_FOUND", CourseCode = section.CourseCode, Category = "Course data", Message = $"{section.CourseCode}: offering not found.", SuggestedAction = "Return to the Planning Workspace and select a valid offering." });
             if (instructor is null) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNASSIGNED", CourseCode = section.CourseCode, Category = "Instructor assignment", Message = $"{section.CourseCode}: instructor is not assigned.", SuggestedAction = "Assign a qualified instructor who is available for this time block." });
             else if (course is not null && RuleEnabled("Instructor qualification") && !instructor.QualifiedCourses.Contains(course.CourseCode, StringComparer.OrdinalIgnoreCase)) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNQUALIFIED", CourseCode = section.CourseCode, Category = "Instructor qualification", Message = $"{section.CourseCode}: {instructor.Name} is not qualified to teach this course.", SuggestedAction = "Assign an instructor qualified for this course." });
-            else if (RuleEnabled("Instructor availability") && meetingDays.Any(day => !availableBlocks.Any(block => SchedulingAvailability.Matches(block, day, section.TimeBlock)))) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Instructor availability", Message = $"{section.CourseCode}: {instructor.Name} is not available for every selected meeting day ({string.Join(", ", meetingDays)}) at {section.TimeBlock}.", SuggestedAction = "Choose days and a time when the instructor is available for every meeting." });
+            else if (RuleEnabled("Instructor availability") && meetingDays.Any(day => (UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) ?? []).Any(required => !availableBlocks.Any(block => SchedulingAvailability.Matches(block, day, required.TimeBlock))))) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Instructor availability", Message = $"{section.CourseCode}: {instructor.Name} is not available for the full meeting on every selected day ({string.Join(", ", meetingDays)}).", SuggestedAction = "Choose days and a time when the instructor is available for every occupied block." });
             if (room is null && !isAsynchronous) conflicts.Add(new ConflictDetail { Code = "ROOM_UNASSIGNED", CourseCode = section.CourseCode, Category = "Room assignment", Message = $"{section.CourseCode}: room is not assigned.", SuggestedAction = "Assign an available room with sufficient capacity and the required room type." });
             else if (!isAsynchronous && room is not null && course is not null && RuleEnabled("Room capacity") && room.Capacity < course.PredictedEnrollment) conflicts.Add(new ConflictDetail { Code = "ROOM_CAPACITY", CourseCode = section.CourseCode, Category = "Room capacity", Message = $"{section.CourseCode}: predicted enrollment is {course.PredictedEnrollment}, but {room.RoomNumber} has capacity {room.Capacity}.", SuggestedAction = "Assign a larger room or revise the predicted enrollment." });
             if (!isAsynchronous && room is not null && course is not null)
             {
-                if (RuleEnabled("Room availability") && meetingDays.Any(day => !room.AvailableBlocks.Any(block => SchedulingAvailability.Matches(block, day, section.TimeBlock)))) conflicts.Add(new ConflictDetail { Code = "ROOM_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Room availability", Message = $"{section.CourseCode}: {room.RoomNumber} is not available for every selected meeting day ({string.Join(", ", meetingDays)}) at {section.TimeBlock}.", SuggestedAction = "Choose a time block when the room is available on every meeting day." });
+                if (RuleEnabled("Room availability") && meetingDays.Any(day => (UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) ?? []).Any(required => !room.AvailableBlocks.Any(block => SchedulingAvailability.Matches(block, day, required.TimeBlock))))) conflicts.Add(new ConflictDetail { Code = "ROOM_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Room availability", Message = $"{section.CourseCode}: {room.RoomNumber} is not available for the full meeting on every selected day ({string.Join(", ", meetingDays)}).", SuggestedAction = "Choose a time when the room is available for every occupied block." });
                 if (RuleEnabled("Required room equipment"))
                 {
                     var missingEquipment = (course.RequiredEquipment ?? [])
@@ -470,7 +479,7 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             if (instructor is not null && course is not null && (preferredCourses.Count > 0 || preferredTimeBlocks.Count > 0))
             {
                 var prefersCourse = preferredCourses.Contains(course.CourseCode, StringComparer.OrdinalIgnoreCase);
-                var prefersTime = meetingDays.All(day => preferredTimeBlocks.Any(block => SchedulingAvailability.Matches(block, day, section.TimeBlock)));
+                var prefersTime = meetingDays.All(day => (UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) ?? []).All(required => preferredTimeBlocks.Any(block => SchedulingAvailability.Matches(block, day, required.TimeBlock))));
                 var prefersDay = instructorSemesterSettings?.PreferredDays.Count > 0 && meetingDays.All(day => instructorSemesterSettings.PreferredDays.Contains(day, StringComparer.OrdinalIgnoreCase));
                 var preferenceNotes = new List<string>();
                 if (preferredCourses.Count > 0 && !prefersCourse) preferenceNotes.Add($"{instructor.Name} does not list {course.CourseCode} as a preferred course");
@@ -488,18 +497,32 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             }
         }
         foreach (var group in draft.Sections.Where(x => x.InstructorId != "" && !x.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(section => (section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day]).Select(day => new { Section = section, Day = day }))
-            .GroupBy(x => new { x.Section.InstructorId, x.Day, x.Section.TimeBlock }))
+            .SelectMany(section => (section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day])
+                .SelectMany(day => (UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) ?? []).Select(block => new { Section = section, Day = day, block.TimeBlock })))
+            .GroupBy(x => new { x.Section.InstructorId, x.Day, x.TimeBlock }))
         {
             var courseCodes = group.Select(x => x.Section.CourseCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (group.Count() > 1 && RuleEnabled("Avoid instructor time conflicts")) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_OVERLAP", CourseCode = string.Join(", ", courseCodes), AffectedCourseCodes = courseCodes, Category = "Instructor overlap", Message = $"Instructor {group.Key.InstructorId} is assigned to multiple courses on {group.Key.Day} at {group.Key.TimeBlock}.", SuggestedAction = "Move one course to another available time block or instructor." });
         }
         foreach (var group in draft.Sections.Where(x => x.RoomId != "" && !x.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(section => (section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day]).Select(day => new { Section = section, Day = day }))
-            .GroupBy(x => new { x.Section.RoomId, x.Day, x.Section.TimeBlock }))
+            .SelectMany(section => (section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day])
+                .SelectMany(day => (UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) ?? []).Select(block => new { Section = section, Day = day, block.TimeBlock })))
+            .GroupBy(x => new { x.Section.RoomId, x.Day, x.TimeBlock }))
         {
             var courseCodes = group.Select(x => x.Section.CourseCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (group.Count() > 1 && RuleEnabled("Avoid room conflicts")) conflicts.Add(new ConflictDetail { Code = "ROOM_OVERLAP", CourseCode = string.Join(", ", courseCodes), AffectedCourseCodes = courseCodes, Category = "Room overlap", Message = $"Room {group.Key.RoomId} is assigned to multiple courses on {group.Key.Day} at {group.Key.TimeBlock}.", SuggestedAction = "Assign a different room or move one course to another time block." });
+        }
+        foreach (var group in draft.Sections.Where(section => !section.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(section => (section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day])
+                .SelectMany(day => (UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) ?? []).Select(block => new { Section = section, Day = day, block.TimeBlock })))
+            .GroupBy(item => new { item.Day, item.TimeBlock }))
+        {
+            var parallelCourses = group.Select(item => $"{item.Section.CourseOfferingId}|{item.Section.CourseCode}|{item.Section.SectionNumber}").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (parallelCourses.Count > UniversityScheduleRules.MaximumParallelCoursesPerBlock)
+            {
+                var courseCodes = group.Select(item => item.Section.CourseCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                conflicts.Add(new ConflictDetail { Code = "PARALLEL_COURSE_LIMIT", CourseCode = string.Join(", ", courseCodes), AffectedCourseCodes = courseCodes, Category = "Parallel course limit", Message = $"{parallelCourses.Count} courses are scheduled on {group.Key.Day} at {group.Key.TimeBlock}; the limit is {UniversityScheduleRules.MaximumParallelCoursesPerBlock} concurrent courses per block.", SuggestedAction = "Move a course to another available block. Each course needs its own room and instructor." });
+            }
         }
         foreach (var group in draft.Sections.Where(x => x.InstructorId != "").GroupBy(x => x.InstructorId))
         {
@@ -650,7 +673,7 @@ public sealed class DraftService(IDraftRepository drafts, IDraftVersionRepositor
                 || left.InstructorId != right.InstructorId || left.InstructorName != right.InstructorName
                 || left.RoomId != right.RoomId || left.RoomNumber != right.RoomNumber || left.Day != right.Day
                 || !left.MeetingDays.SequenceEqual(right.MeetingDays, StringComparer.OrdinalIgnoreCase)
-                || left.TimeBlock != right.TimeBlock) return true;
+                || left.TimeBlock != right.TimeBlock || left.DurationMinutes != right.DurationMinutes) return true;
         }
         return false;
     }
@@ -672,6 +695,7 @@ public sealed class DraftService(IDraftRepository drafts, IDraftVersionRepositor
             Day = section.Day,
             MeetingDays = [.. section.MeetingDays],
             TimeBlock = section.TimeBlock,
+            DurationMinutes = section.DurationMinutes,
         }).ToList(),
         RequiredViolationCount = source.RequiredViolationCount,
         PreferenceScore = source.PreferenceScore,
@@ -713,6 +737,10 @@ public sealed class ScheduleEditService(IDraftService drafts, IConflictService c
             return (draft, [new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = courseCode, Category = "Unapproved time block", Message = $"{request.TimeBlock} is not an enabled university block for {courseType.ToLowerInvariant()} courses in {draft.Semester}.", SuggestedAction = "Choose an enabled university scheduling block for this course type." }]);
         if (!isAsynchronous && requestedDays.Any(day => !UniversityScheduleRules.IsAvailable(approvedBlock, day)))
             return (draft, [new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = courseCode, Category = "University schedule", Message = $"{request.TimeBlock} is not available on every selected meeting day ({string.Join(", ", requestedDays)}).", SuggestedAction = "Choose a time block allowed by the university for all meeting days." }]);
+        if (!isAsynchronous && requestedDays.Any(day => UniversityScheduleRules.GetMeetingBlocks(request.TimeBlock, day, request.DurationMinutes, approvedBlocks) is null))
+            return (draft, [new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = courseCode, Category = "Meeting duration", Message = $"A {request.DurationMinutes}-minute meeting cannot fit consecutively from {request.TimeBlock} on every selected day.", SuggestedAction = "Choose a start time with two consecutive university blocks, or select the 1 hour 20 minute duration." }]);
+        if (isAsynchronous && request.DurationMinutes != UniversityScheduleRules.StandardMeetingDurationMinutes)
+            return (draft, [new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = courseCode, Category = "Meeting duration", Message = "Asynchronous courses do not have a scheduled meeting duration.", SuggestedAction = "Select the standard duration for asynchronous assignments." }]);
 
         var instructor = await instructors.GetAsync(request.InstructorId);
         var room = await rooms.GetAsync(request.RoomId);
@@ -726,6 +754,7 @@ public sealed class ScheduleEditService(IDraftService drafts, IConflictService c
         section.Day = assignmentDay;
         section.MeetingDays = requestedDays;
         section.TimeBlock = request.TimeBlock;
+        section.DurationMinutes = request.DurationMinutes;
 
         var details = await conflicts.ValidateDetailedAsync(draft);
         draft.RequiredViolationCount = ScheduleValidation.RequiredViolationCount(details);

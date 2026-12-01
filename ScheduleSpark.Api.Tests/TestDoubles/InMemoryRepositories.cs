@@ -113,7 +113,7 @@ public sealed class FakeDraftRepository : IDraftRepository
         {
             CourseOfferingId = section.CourseOfferingId, CourseCode = section.CourseCode, SectionNumber = section.SectionNumber,
             InstructorId = section.InstructorId, InstructorName = section.InstructorName, RoomId = section.RoomId, RoomNumber = section.RoomNumber,
-            Day = section.Day, TimeBlock = section.TimeBlock
+            Day = section.Day, TimeBlock = section.TimeBlock, DurationMinutes = section.DurationMinutes
         }).ToList()
     };
 }
