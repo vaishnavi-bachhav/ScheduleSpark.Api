@@ -30,16 +30,30 @@ builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
 var sessionSettings = builder.Configuration.GetSection("Session").Get<SessionSettings>() ?? new SessionSettings();
 if (Encoding.UTF8.GetByteCount(sessionSettings.SigningKey) < 32)
     throw new InvalidOperationException("Configure Session__SigningKey with a random secret of at least 32 bytes.");
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+var enableE2EAuthentication = builder.Environment.IsEnvironment("Testing")
+    && builder.Configuration.GetValue<bool>("ScheduleSpark:E2EAuthentication");
+if (enableE2EAuthentication)
 {
-    options.TokenValidationParameters = new TokenValidationParameters
+    builder.Services.AddAuthentication(options =>
     {
-        ValidateIssuer = true, ValidIssuer = sessionSettings.Issuer,
-        ValidateAudience = true, ValidAudience = sessionSettings.Audience,
-        ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(sessionSettings.SigningKey)),
-        ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(30), NameClaimType = "name"
-    };
-});
+        options.DefaultAuthenticateScheme = E2ETestAuthenticationHandler.SchemeName;
+        options.DefaultChallengeScheme = E2ETestAuthenticationHandler.SchemeName;
+    }).AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, E2ETestAuthenticationHandler>(
+        E2ETestAuthenticationHandler.SchemeName, _ => { });
+}
+else
+{
+    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true, ValidIssuer = sessionSettings.Issuer,
+            ValidateAudience = true, ValidAudience = sessionSettings.Audience,
+            ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(sessionSettings.SigningKey)),
+            ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(30), NameClaimType = "name"
+        };
+    });
+}
 builder.Services.AddAuthorization(options => options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 builder.Services.AddRateLimiter(options => options.AddPolicy("google-login", context => RateLimitPartition.GetFixedWindowLimiter(
     context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true })));
