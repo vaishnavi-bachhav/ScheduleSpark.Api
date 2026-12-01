@@ -6,6 +6,8 @@ public sealed record ValidateDraftRequest(ScheduleDraft Draft);
 public sealed record EditScheduleSectionRequest(string InstructorId, string RoomId, string Day, string TimeBlock, int? SectionNumber = null, List<string>? MeetingDays = null, int DurationMinutes = UniversityScheduleRules.StandardMeetingDurationMinutes);
 public sealed record SaveScheduleBlocksRequest(List<UniversityScheduleBlock> Blocks);
 public sealed record SaveInstructorAvailabilityRequest(List<string> AvailableBlocks, int? MaximumCourseLoad = null, List<string>? PreferredCourses = null, List<string>? PreferredDays = null, List<string>? PreferredTimeBlocks = null);
+public sealed record CreateInstructorRequest(string Name, string Email, string? AcademicRank = null, List<string>? QualifiedCourses = null, int MaximumCourseLoad = 2);
+public sealed record UpdateInstructorRequest(string Name, string Email, string? AcademicRank = null, List<string>? QualifiedCourses = null);
 public sealed record CreateSemesterRequest(string Name, string Term, int Year, DateTime? StartDate, DateTime? EndDate, string? CopyFromSemester, bool CopyCourseOfferings, bool CopyInstructorAvailability, bool CopyRoomAvailability, bool CopyUniversityBlocks, bool CopyConstraints);
 public sealed record DeleteSemesterRequest(string ConfirmationName);
 public sealed record SaveRoomAvailabilityRequest(List<string> AvailableBlocks);

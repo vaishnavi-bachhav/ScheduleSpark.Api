@@ -121,7 +121,11 @@ public sealed class InstructorAvailabilityRepository(MongoDbContext db)
         var update = Builders<InstructorSemesterAvailability>.Update
             .Set(x => x.InstructorId, availability.InstructorId)
             .Set(x => x.Semester, availability.Semester)
-            .Set(x => x.AvailableBlocks, availability.AvailableBlocks);
+            .Set(x => x.AvailableBlocks, availability.AvailableBlocks)
+            .Set(x => x.MaximumCourseLoad, availability.MaximumCourseLoad)
+            .Set(x => x.PreferredCourses, availability.PreferredCourses)
+            .Set(x => x.PreferredDays, availability.PreferredDays)
+            .Set(x => x.PreferredTimeBlocks, availability.PreferredTimeBlocks);
 
         return db.InstructorSemesterAvailabilities.UpdateOneAsync(
             filter,
