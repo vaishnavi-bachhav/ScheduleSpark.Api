@@ -75,18 +75,72 @@ public sealed class ScheduleBlockConfigurationRepository(MongoDbContext db) : IS
     public Task UpdateAsync(ScheduleBlockConfiguration configuration) => db.ScheduleBlockConfigurations.ReplaceOneAsync(x => x.Semester == configuration.Semester, configuration, new ReplaceOptions { IsUpsert = true });
     public Task DeleteBySemesterAsync(string semester) => db.ScheduleBlockConfigurations.DeleteManyAsync(x => x.Semester == semester);
 }
-public sealed class InstructorAvailabilityRepository(MongoDbContext db) : IInstructorAvailabilityRepository
+
+public sealed class InstructorAvailabilityRepository(MongoDbContext db)
+    : IInstructorAvailabilityRepository
 {
-    public Task<List<InstructorSemesterAvailability>> GetBySemesterAsync(string semester) => db.InstructorSemesterAvailabilities.Find(x => x.Semester == semester).ToListAsync();
-    public async Task<InstructorSemesterAvailability?> GetAsync(string instructorId, string semester) => await db.InstructorSemesterAvailabilities.Find(x => x.InstructorId == instructorId && x.Semester == semester).FirstOrDefaultAsync();
-    public Task SaveAsync(InstructorSemesterAvailability availability) => db.InstructorSemesterAvailabilities.ReplaceOneAsync(x => x.InstructorId == availability.InstructorId && x.Semester == availability.Semester, availability, new ReplaceOptions { IsUpsert = true });
-    public Task DeleteBySemesterAsync(string semester) => db.InstructorSemesterAvailabilities.DeleteManyAsync(x => x.Semester == semester);
+    public Task<List<InstructorSemesterAvailability>> GetBySemesterAsync(
+        string semester) =>
+        db.InstructorSemesterAvailabilities
+            .Find(x => x.Semester == semester)
+            .ToListAsync();
+
+    public async Task<InstructorSemesterAvailability?> GetAsync(
+        string instructorId, string semester) =>
+        await db.InstructorSemesterAvailabilities
+            .Find(x => x.InstructorId == instructorId &&
+                       x.Semester == semester)
+            .FirstOrDefaultAsync();
+
+    public Task SaveAsync(InstructorSemesterAvailability availability)
+    {
+        var filter = Builders<InstructorSemesterAvailability>.Filter.And(
+            Builders<InstructorSemesterAvailability>.Filter.Eq(
+                x => x.InstructorId, availability.InstructorId),
+            Builders<InstructorSemesterAvailability>.Filter.Eq(
+                x => x.Semester, availability.Semester)
+        );
+
+        var update = Builders<InstructorSemesterAvailability>.Update
+            .Set(x => x.InstructorId, availability.InstructorId)
+            .Set(x => x.Semester, availability.Semester)
+            .Set(x => x.AvailableBlocks, availability.AvailableBlocks);
+
+        return db.InstructorSemesterAvailabilities.UpdateOneAsync(
+            filter,
+            update,
+            new UpdateOptions { IsUpsert = true }
+        );
+    }
+
+    public Task DeleteBySemesterAsync(string semester) =>
+        db.InstructorSemesterAvailabilities.DeleteManyAsync(
+            x => x.Semester == semester);
 }
+
 public sealed class RoomSemesterAvailabilityRepository(MongoDbContext db) : IRoomSemesterAvailabilityRepository
 {
     public Task<List<RoomSemesterAvailability>> GetBySemesterAsync(string semester) => db.RoomSemesterAvailabilities.Find(x => x.Semester == semester).ToListAsync();
     public async Task<RoomSemesterAvailability?> GetAsync(string roomId, string semester) => await db.RoomSemesterAvailabilities.Find(x => x.RoomId == roomId && x.Semester == semester).FirstOrDefaultAsync();
-    public Task SaveAsync(RoomSemesterAvailability availability) => db.RoomSemesterAvailabilities.ReplaceOneAsync(x => x.RoomId == availability.RoomId && x.Semester == availability.Semester, availability, new ReplaceOptions { IsUpsert = true });
+    
+public Task SaveAsync(RoomSemesterAvailability availability)
+{
+    var filter = Builders<RoomSemesterAvailability>.Filter.And(
+        Builders<RoomSemesterAvailability>.Filter.Eq(
+            x => x.RoomId, availability.RoomId),
+        Builders<RoomSemesterAvailability>.Filter.Eq(
+            x => x.Semester, availability.Semester)
+    );
+
+    var update = Builders<RoomSemesterAvailability>.Update
+        .Set(x => x.AvailableBlocks, availability.AvailableBlocks);
+
+    return db.RoomSemesterAvailabilities.UpdateOneAsync(
+        filter,
+        update,
+        new UpdateOptions { IsUpsert = true }
+    );
+}
     public Task DeleteBySemesterAsync(string semester) => db.RoomSemesterAvailabilities.DeleteManyAsync(x => x.Semester == semester);
 }
 public sealed class SemesterRepository(MongoDbContext db) : ISemesterRepository
