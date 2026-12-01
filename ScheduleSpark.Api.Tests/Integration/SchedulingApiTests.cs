@@ -61,16 +61,18 @@ public sealed class SchedulingApiTests
         var draft = new ScheduleDraft
         {
             Semester = offering.Semester,
-            Sections = [new ScheduledSection { CourseOfferingId = offering.Id, CourseCode = offering.CourseCode, Day = "Monday", TimeBlock = "12:00-13:00" }]
+            Sections = [new ScheduledSection { CourseOfferingId = offering.Id, CourseCode = offering.CourseCode, Day = "Monday", TimeBlock = "12:00-13:20" }]
         };
 
         using var response = await client.PostAsJsonAsync("/api/schedules/validate", new { draft }, cancellationToken);
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-        var error = Assert.Single(json.RootElement.GetProperty("errors").EnumerateArray(), item => item.GetProperty("code").GetString() == "INVALID_TIME_BLOCK");
+        var errors = json.RootElement.GetProperty("errors").EnumerateArray().ToArray();
+        var error = Assert.Single(errors, item =>
+            item.GetProperty("code").GetString() == "INVALID_TIME_BLOCK" &&
+            item.GetProperty("category").GetString() == "University schedule");
 
         Assert.False(json.RootElement.GetProperty("isValid").GetBoolean());
-        Assert.Equal("Unapproved time block", error.GetProperty("category").GetString());
         Assert.Equal(offering.CourseCode, error.GetProperty("courseCode").GetString());
         Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("message").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(error.GetProperty("suggestedAction").GetString()));

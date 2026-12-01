@@ -158,7 +158,6 @@ public static class UniversityScheduleBlocks
             Block("10:30-11:50", "10:30–11:50 AM", tth),
             Block("11:40-13:00", "11:40 AM–1:00 PM", mwf),
             Block("12:00-13:20", "12:00–1:20 PM", tth),
-            Block("13:10-14:30", "1:10–2:30 PM", ["Friday"], reserved: ["Monday", "Wednesday"], reservation: "Reserved for meetings"),
             Block("13:30-14:50", "1:30–2:50 PM", tth),
             Block("15:00-16:20", "3:00–4:20 PM", weekdays),
             Block("16:30-17:50", "4:30–5:50 PM", weekdays),

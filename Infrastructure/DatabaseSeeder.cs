@@ -135,8 +135,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
                 if (records.Count > 0) await db.RoomSemesterAvailabilities.InsertManyAsync(records);
             }
 
-            if (await db.InstructorSemesterAvailabilities.Find(item => item.Semester == semesterName).AnyAsync()) continue;
-            var instructorAvailability = instructors.Where(item => item.AvailableBlocks.Count > 0).Select(item => new InstructorSemesterAvailability
+            var existingInstructorIds = (await db.InstructorSemesterAvailabilities
+                .Find(item => item.Semester == semesterName)
+                .Project(item => item.InstructorId)
+                .ToListAsync())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var instructorAvailability = instructors
+                .Where(item => item.AvailableBlocks.Count > 0 && !existingInstructorIds.Contains(item.Id))
+                .Select(item => new InstructorSemesterAvailability
             {
                 InstructorId = item.Id,
                 Semester = semesterName,
@@ -186,15 +192,24 @@ public sealed class DatabaseSeeder(MongoDbContext db)
     }
     private async Task SeedInstructorsAsync()
     {
+        var legacyInstructorNames = new[]
+        {
+            "Jeff Offutt", "Maryam Arab", "Shashank Arora", "Pradeep K. Atrey", "Petko Bogdanov",
+            "Ming-Ching Chang", "Jeong-Hyon Hwang", "Xin Li", "Sherry Sahebi", "Vladimir Kuperman",
+            "Michael Phipps", "Abram Magner", "Paliath Narendran", "Mariya Zheleva"
+        };
         var instructors = new List<Instructor>
-    {
+        {
         new()
         {
-            Name = "Jeff Offutt",
+            Name = "Avery Morgan",
+            Email = "avery.morgan@example.edu",
+            AcademicRank = "Assistant Professor",
             QualifiedCourses =
             ["CSI 519", "CSI 500"],
             PreferredCourses =
             ["CSI 519"],
+            PreferredTimeBlocks = ["Monday 10:10-11:30"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
@@ -207,11 +222,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Maryam Arab",
+            Name = "Priya Nair",
+            Email = "priya.nair@example.edu",
+            AcademicRank = "Associate Professor",
             QualifiedCourses =
             ["CSI 521", "CSI 529", "CSI 509"],
             PreferredCourses =
             ["CSI 529"],
+            PreferredTimeBlocks = ["Tuesday 13:30-14:50"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
@@ -224,11 +242,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Shashank Arora",
+            Name = "Daniel Kim",
+            Email = "daniel.kim@example.edu",
+            AcademicRank = "Professor",
             QualifiedCourses =
             ["CSI 535", "CSI 536", "CSI 531"],
             PreferredCourses =
             ["CSI 535"],
+            PreferredTimeBlocks = ["Tuesday 09:00-10:20"],
             AvailableBlocks =
             [
                 "Tuesday 09:00-10:20",
@@ -241,11 +262,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Pradeep K. Atrey",
+            Name = "Maya Patel",
+            Email = "maya.patel@example.edu",
+            AcademicRank = "Teaching Professor",
             QualifiedCourses =
             ["CSI 531", "CSI 535", "CSI 536"],
             PreferredCourses =
             ["CSI 531", "CSI 536"],
+            PreferredTimeBlocks = ["Monday 15:00-16:20"],
             AvailableBlocks =
             [
                 "Monday 15:00-16:20",
@@ -258,11 +282,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Petko Bogdanov",
+            Name = "Ethan Brooks",
+            Email = "ethan.brooks@example.edu",
+            AcademicRank = "Lecturer",
             QualifiedCourses =
             ["CSI 531", "CSI 536", "CSI 529"],
             PreferredCourses =
             ["CSI 531", "CSI 536"],
+            PreferredTimeBlocks = ["Tuesday 15:00-16:20"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
@@ -275,11 +302,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Ming-Ching Chang",
+            Name = "Sofia Rivera",
+            Email = "sofia.rivera@example.edu",
+            AcademicRank = "Assistant Professor",
             QualifiedCourses =
             ["CSI 535", "CSI 536", "CSI 531"],
             PreferredCourses =
             ["CSI 536", "CSI 535"],
+            PreferredTimeBlocks = ["Tuesday 10:30-11:50"],
             AvailableBlocks =
             [
                 "Tuesday 10:30-11:50",
@@ -292,11 +322,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Jeong-Hyon Hwang",
+            Name = "Noah Bennett",
+            Email = "noah.bennett@example.edu",
+            AcademicRank = "Associate Professor",
             QualifiedCourses =
             ["CSI 508", "CSI 516", "CSI 500"],
             PreferredCourses =
             ["CSI 508", "CSI 516"],
+            PreferredTimeBlocks = ["Monday 15:00-16:20"],
             AvailableBlocks =
             [
                 "Monday 15:00-16:20",
@@ -309,11 +342,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Xin Li",
+            Name = "Anika Shah",
+            Email = "anika.shah@example.edu",
+            AcademicRank = "Professor",
             QualifiedCourses =
             ["CSI 531", "CSI 535", "CSI 536"],
             PreferredCourses =
             ["CSI 531", "CSI 536"],
+            PreferredTimeBlocks = ["Tuesday 09:00-10:20"],
             AvailableBlocks =
             [
                 "Monday 15:00-16:20",
@@ -326,11 +362,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Sherry Sahebi",
+            Name = "Lucas Chen",
+            Email = "lucas.chen@example.edu",
+            AcademicRank = "Teaching Professor",
             QualifiedCourses =
             ["CSI 531", "CSI 535", "CSI 536"],
             PreferredCourses =
             ["CSI 531", "CSI 535"],
+            PreferredTimeBlocks = ["Wednesday 10:10-11:30"],
             AvailableBlocks =
             [
                 "Tuesday 13:30-14:50",
@@ -343,11 +382,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Vladimir Kuperman",
+            Name = "Grace Mitchell",
+            Email = "grace.mitchell@example.edu",
+            AcademicRank = "Lecturer",
             QualifiedCourses =
             ["CSI 500", "CSI 516"],
             PreferredCourses =
             ["CSI 500", "CSI 516"],
+            PreferredTimeBlocks = ["Wednesday 15:00-16:20"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
@@ -360,11 +402,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Michael Phipps",
+            Name = "Omar Hassan",
+            Email = "omar.hassan@example.edu",
+            AcademicRank = "Assistant Professor",
             QualifiedCourses =
             ["CSI 500", "CSI 519", "CSI 509"],
             PreferredCourses =
             ["CSI 519", "CSI 500"],
+            PreferredTimeBlocks = ["Tuesday 10:30-11:50"],
             AvailableBlocks =
             [
                 "Tuesday 10:30-11:50",
@@ -377,11 +422,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Abram Magner",
+            Name = "Elena Fischer",
+            Email = "elena.fischer@example.edu",
+            AcademicRank = "Associate Professor",
             QualifiedCourses =
             ["CSI 521", "CSI 529", "CSI 509"],
             PreferredCourses =
-            ["CSI 529", "CSI 521"],
+            ["CSI 529"],
+            PreferredTimeBlocks = ["Tuesday 13:30-14:50"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
@@ -394,16 +442,18 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Paliath Narendran",
+            Name = "Arjun Mehta",
+            Email = "arjun.mehta@example.edu",
+            AcademicRank = "Professor",
             QualifiedCourses =
             ["CSI 509", "CSI 519", "CSI 521"],
             PreferredCourses =
             ["CSI 509", "CSI 519"],
+            PreferredTimeBlocks = ["Monday 15:00-16:20"],
             AvailableBlocks =
             [
                 "Monday 15:00-16:20",
-                "Wednesday 10:10-11:30",
-                "Friday 13:10-14:30"
+                "Wednesday 10:10-11:30"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = false
@@ -411,11 +461,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
 
         new()
         {
-            Name = "Mariya Zheleva",
+            Name = "Chloe Nguyen",
+            Email = "chloe.nguyen@example.edu",
+            AcademicRank = "Teaching Professor",
             QualifiedCourses =
             ["CSI 516", "CSI 535", "CSI 536"],
             PreferredCourses =
             ["CSI 516", "CSI 536"],
+            PreferredTimeBlocks = ["Thursday 13:30-14:50"],
             AvailableBlocks =
             [
                 "Tuesday 09:00-10:20",
@@ -427,31 +480,34 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         }
     };
 
-        foreach (var instructor in instructors)
+        var existingInstructors = await db.Instructors.Find(_ => true).ToListAsync();
+        var seededInstructorIds = new List<string>();
+        for (var index = 0; index < instructors.Count; index++)
         {
+            var instructor = instructors[index];
             instructor.AvailableBlocks = NormalizeUniversityBlocks(instructor.AvailableBlocks);
             instructor.PreferredTimeBlocks = NormalizeUniversityBlocks(instructor.PreferredTimeBlocks);
-            var existing = await db.Instructors
-                .Find(x => x.Name == instructor.Name)
-                .FirstOrDefaultAsync();
+            var existing = existingInstructors.FirstOrDefault(item =>
+                item.Name.Equals(legacyInstructorNames[index], StringComparison.OrdinalIgnoreCase))
+                ?? existingInstructors.FirstOrDefault(item =>
+                    item.Name.Equals(instructor.Name, StringComparison.OrdinalIgnoreCase)
+                    || item.Email.Equals(instructor.Email, StringComparison.OrdinalIgnoreCase));
 
             if (existing is null)
             {
                 await db.Instructors.InsertOneAsync(instructor);
+                seededInstructorIds.Add(instructor.Id);
             }
             else
             {
-                existing.QualifiedCourses = instructor.QualifiedCourses;
-                existing.PreferredCourses = instructor.PreferredCourses;
-                existing.AvailableBlocks = instructor.AvailableBlocks;
-                existing.MaximumCourseLoad = instructor.MaximumCourseLoad;
-                existing.PrefersBackToBack = instructor.PrefersBackToBack;
-
-                await db.Instructors.ReplaceOneAsync(
-                    x => x.Id == existing.Id,
-                    existing);
+                instructor.Id = existing.Id;
+                await db.Instructors.ReplaceOneAsync(x => x.Id == existing.Id, instructor);
+                seededInstructorIds.Add(existing.Id);
             }
         }
+
+        if (seededInstructorIds.Count > 0)
+            await db.InstructorSemesterAvailabilities.DeleteManyAsync(item => seededInstructorIds.Contains(item.InstructorId));
     }
 
     private async Task SeedRoomsAsync()

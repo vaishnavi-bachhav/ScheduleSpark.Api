@@ -1,6 +1,25 @@
-# ScheduleSpark backend
+# ScheduleSpark
 
-ASP.NET Core Web API for semester planning, course scheduling, assignment validation, imports, and saved draft history. Data is stored in MongoDB.
+ScheduleSpark is a course scheduling assistant for managing semester offerings and teaching resources, generating schedules, reviewing conflicts, and saving schedule drafts.
+
+This repository contains the ASP.NET Core 10 API. The React 19 frontend is maintained in the separate [`course_scheduler` repository](https://github.com/yhshin316/course_scheduler). The two repositories are used together during local development and deployment.
+
+```text
+Browser → React/Vite frontend → ASP.NET Core API → MongoDB
+                                  ↳ Google Identity Services sign-in
+```
+
+| Guide | What it covers |
+| --- | --- |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Deploy the frontend and API to Google Cloud Run with MongoDB Atlas |
+| [TESTING.md](TESTING.md) | Backend and browser tests, safe test data, and current test results |
+| [Frontend README](https://github.com/yhshin316/course_scheduler/blob/main/README.md) | Frontend setup and commands |
+
+The API provides semester planning, course and resource management, CSV/Excel import validation, schedule generation and editing, conflict validation, and saved draft/version history.
+
+## Backend API
+
+The API uses MongoDB for persistent scheduling data and validates Google Sign-In ID tokens before issuing ScheduleSpark session tokens.
 
 ## Requirements
 
@@ -40,7 +59,7 @@ Copy `.env.example` to `.env.local` in `course_scheduler`, fill in the Web clien
 
 ### Authentication tests
 
-Run `dotnet test ScheduleSpark.Api.Tests/ScheduleSpark.Api.Tests.csproj`. Google verification is mocked in service tests; no real Google account is needed. For a manual smoke test, configure the two client ID values, sign in, reload the page, confirm `/api/planning/semesters` succeeds, then sign out and confirm protected APIs return `401`.
+Backend authentication tests use test handlers and do not need a real Google account. For backend and browser test commands, test data isolation, and the current test summary, see the [testing guide](TESTING.md).
 
 ## Quick start with Docker Compose
 
@@ -108,9 +127,9 @@ dotnet run ScheduleSpark.sln
 
 ## Startup data
 
-At startup, `DatabaseSeeder` adds example Fall 2026 offerings, instructors, and rooms when those collections are empty. It also adds missing default scheduling constraints and migrates two legacy constraint names. It does not overwrite non-empty course, instructor, or room collections. Approved schedule blocks are managed separately; configure them in the frontend under **Planning Workspace → University Blocks** before saving instructor availability or generating a schedule.
+At startup, `DatabaseSeeder` creates or updates the sample Fall 2026 offerings and rooms, inserts missing default constraints, and migrates two legacy constraint names. It seeds 14 synthetic instructors using only the seeded course list and approved university time blocks. Existing records that match the prior hardcoded sample instructor names are migrated to those synthetic profiles in place, preserving their IDs and refreshing their seeded semester availability. Other instructor profiles are preserved. Approved schedule blocks are managed separately; configure them in the frontend under **Planning Workspace → University Blocks** before saving instructor availability or generating a schedule.
 
-The sample data is for development. Keep production connection strings and credentials outside source control, and use a dedicated MongoDB database for production.
+The seed records are sample data for development and demonstration. Review or remove sample data before using a production database. Keep production connection strings and credentials out of source control, and use a dedicated MongoDB database for each environment.
 
 ## API overview
 

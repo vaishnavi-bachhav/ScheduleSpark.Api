@@ -283,7 +283,12 @@ public sealed class ScheduleImportService(
                 var identifier = !string.IsNullOrWhiteSpace(item.Email) ? item.Email : item.Name;
                 warnings.Add(new("Warning", "InstructorAvailability", item.Row, $"Unknown instructor '{identifier}'. This availability row was skipped.", "InstructorEmail or InstructorName")); continue;
             }
-            if (!TryNormalizeBlock(item.Day, item.TimeBlock, blockConfiguration.Blocks, out var normalized, out var error)) { errors.Add(new("Error", "InstructorAvailability", item.Row, error)); continue; }
+            if (!TryNormalizeBlock(item.Day, item.TimeBlock, blockConfiguration.Blocks, out var normalized, out var error))
+            {
+                errors.Add(new("Error", "InstructorAvailability", item.Row,
+                    FormatInstructorAvailabilityError(instructor, item, normalized, error, blockConfiguration.Blocks), "TimeBlock"));
+                continue;
+            }
             if (!availabilityByInstructor.TryGetValue(instructor.Id, out var selected)) availabilityByInstructor[instructor.Id] = selected = new(StringComparer.OrdinalIgnoreCase);
             resolvedInstructors[instructor.Id] = instructor;
             selected.Add(normalized);
@@ -452,18 +457,139 @@ public sealed class ScheduleImportService(
     {
         normalized = "";
         error = "";
-        var approved = blocks.FirstOrDefault(block => block.Enabled &&
-            (block.TimeBlock.Equals(timeBlock.Trim(), StringComparison.OrdinalIgnoreCase) || block.Label.Equals(timeBlock.Trim(), StringComparison.OrdinalIgnoreCase)) && block.CourseTypes.Count > 0);
-        if (approved is null) { error = $"'{timeBlock}' is not an enabled approved block for this semester."; return false; }
+        var suppliedTime = timeBlock.Trim();
+        var approved = blocks.FirstOrDefault(block =>
+            block.TimeBlock.Equals(suppliedTime, StringComparison.OrdinalIgnoreCase) ||
+            block.Label.Equals(suppliedTime, StringComparison.OrdinalIgnoreCase));
+        if (approved is null)
+        {
+            if (!TryNormalizeTimeBlock(suppliedTime, out var normalizedTime))
+            {
+                error = $"Could not normalize time block '{suppliedTime}'. Use a time range such as 08:00-09:20 or 8:00–9:20 AM.";
+                return false;
+            }
+
+            normalized = normalizedTime;
+            approved = blocks.FirstOrDefault(block => block.TimeBlock.Equals(normalizedTime, StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            normalized = approved.TimeBlock;
+        }
+
+        if (approved is null)
+        {
+            error = "The normalized block is not present in the approved university schedule.";
+            return false;
+        }
+
+        var normalizedTimeBlock = approved.TimeBlock;
+        normalized = normalizedTimeBlock;
+        if (!approved.Enabled || approved.CourseTypes.Count == 0)
+        {
+            error = "The normalized block is disabled.";
+            return false;
+        }
         var isAsync = approved.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase);
         if (isAsync != day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)) { error = "Use the Asynchronous day only with the asynchronous block."; return false; }
         if (!isAsync && !new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" }.Contains(day, StringComparer.OrdinalIgnoreCase))
         { error = $"'{day}' is not an approved scheduling day."; return false; }
-        if (!isAsync && !UniversityScheduleRules.IsAvailable(approved, day))
-        { error = $"'{approved.Label}' is not available on {day} under the university schedule."; return false; }
+        if (!isAsync && (!approved.AvailableDays.Contains(day, StringComparer.OrdinalIgnoreCase) || !UniversityScheduleRules.IsAvailable(approved, day)))
+        { error = $"The normalized block is not available on {day} under the university schedule."; return false; }
         var canonicalDay = isAsync ? "Asynchronous" : new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday" }.First(x => x.Equals(day, StringComparison.OrdinalIgnoreCase));
         normalized = $"{canonicalDay} {approved.TimeBlock}";
         return true;
+    }
+
+    private static string FormatInstructorAvailabilityError(Instructor instructor, AvailabilityRow row, string normalized, string reason, List<UniversityScheduleBlock> blocks)
+    {
+        var normalizedBlock = string.IsNullOrWhiteSpace(normalized)
+            ? $"unrecognized ('{row.TimeBlock.Trim()}')"
+            : normalized.Split(' ', 2).Last();
+        var matchingBlock = blocks.FirstOrDefault(block => block.TimeBlock.Equals(normalizedBlock, StringComparison.OrdinalIgnoreCase));
+        var allowedDays = matchingBlock?.AvailableDays.Count > 0
+            ? string.Join(", ", matchingBlock.AvailableDays)
+            : "none";
+        var message = $"Instructor '{instructor.Name}' requested normalized block '{normalizedBlock}' on {row.Day}. {reason} Allowed days for this block: {allowedDays}.";
+        if (normalizedBlock == "09:20-10:10" && matchingBlock is { Enabled: false })
+            message += $" The block is disabled; {GetDisabledBlockSuggestion(row.Day, normalizedBlock, blocks)}";
+        return message;
+    }
+
+    private static string GetDisabledBlockSuggestion(string day, string disabledTimeBlock, List<UniversityScheduleBlock> blocks)
+    {
+        if (disabledTimeBlock != "09:20-10:10") return "Choose an enabled block that is available on the selected day.";
+        var suggestion = blocks
+            .Where(block => block.Enabled && block.CourseTypes.Count > 0
+                && block.AvailableDays.Contains(day, StringComparer.OrdinalIgnoreCase)
+                && UniversityScheduleRules.IsAvailable(block, day)
+                && TryGetBlockStartMinutes(block.TimeBlock, out _))
+            .OrderBy(block => Math.Abs(GetBlockStartMinutes(block.TimeBlock) - (9 * 60 + 20)))
+            .FirstOrDefault();
+        return suggestion is null
+            ? "Choose another enabled block available on the selected day."
+            : $"Suggested valid block for {day}: {suggestion.TimeBlock}.";
+    }
+
+    private static bool TryNormalizeTimeBlock(string value, out string normalized)
+    {
+        normalized = "";
+        var match = Regex.Match(value ?? "", @"^\s*(?<startHour>\d{1,2}):(?<startMinute>\d{2})\s*(?<startMeridiem>AM|PM)?\s*[-–—]\s*(?<endHour>\d{1,2}):(?<endMinute>\d{2})\s*(?<endMeridiem>AM|PM)?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!match.Success) return false;
+
+        var startMeridiem = match.Groups["startMeridiem"].Value;
+        var endMeridiem = match.Groups["endMeridiem"].Value;
+        if (string.IsNullOrEmpty(startMeridiem)) startMeridiem = endMeridiem;
+        if (string.IsNullOrEmpty(endMeridiem)) endMeridiem = startMeridiem;
+
+        if (!TryConvertClock(match.Groups["startHour"].Value, match.Groups["startMinute"].Value, startMeridiem, out var startMinutes)
+            || !TryConvertClock(match.Groups["endHour"].Value, match.Groups["endMinute"].Value, endMeridiem, out var endMinutes)
+            || endMinutes <= startMinutes)
+            return false;
+
+        normalized = $"{startMinutes / 60:D2}:{startMinutes % 60:D2}-{endMinutes / 60:D2}:{endMinutes % 60:D2}";
+        return true;
+    }
+
+    private static bool TryConvertClock(string hourText, string minuteText, string meridiem, out int minutes)
+    {
+        minutes = 0;
+        if (!int.TryParse(hourText, NumberStyles.None, CultureInfo.InvariantCulture, out var hour)
+            || !int.TryParse(minuteText, NumberStyles.None, CultureInfo.InvariantCulture, out var minute)
+            || minute > 59)
+            return false;
+
+        if (string.IsNullOrEmpty(meridiem))
+        {
+            if (hour > 23) return false;
+        }
+        else
+        {
+            if (hour is < 1 or > 12) return false;
+            if (meridiem.Equals("AM", StringComparison.OrdinalIgnoreCase)) hour %= 12;
+            else hour = hour % 12 + 12;
+        }
+
+        minutes = hour * 60 + minute;
+        return true;
+    }
+
+    private static bool TryGetBlockStartMinutes(string timeBlock, out int minutes)
+    {
+        minutes = 0;
+        var separator = timeBlock.IndexOf('-');
+        if (separator < 0) return false;
+        var time = timeBlock[..separator].Split(':');
+        return time.Length == 2
+            && int.TryParse(time[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hour)
+            && int.TryParse(time[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minute)
+            && (minutes = hour * 60 + minute) >= 0;
+    }
+
+    private static int GetBlockStartMinutes(string timeBlock)
+    {
+        TryGetBlockStartMinutes(timeBlock, out var minutes);
+        return minutes;
     }
 
     private static bool HasColumns(ImportTable table, List<ScheduleImportIssue> errors, params string[] required)

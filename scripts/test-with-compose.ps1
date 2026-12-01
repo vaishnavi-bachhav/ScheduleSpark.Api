@@ -18,7 +18,7 @@ try {
 
     $mongoReady = $false
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
-        $pingResult = docker compose exec -T mongo mongosh --quiet --eval 'db.adminCommand("ping").ok' 2>$null
+        $pingResult = docker compose exec -T mongo mongosh --quiet --eval "db.adminCommand('ping').ok" 2>$null
         if ($LASTEXITCODE -eq 0 -and (($pingResult | Out-String).Trim() -eq '1')) {
             $mongoReady = $true
             break
