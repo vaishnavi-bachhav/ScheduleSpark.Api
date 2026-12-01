@@ -476,7 +476,7 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             var instructorSemesterSettings = instructor is null ? null : semesterInstructorAvailability.FirstOrDefault(item => item.InstructorId == instructor.Id);
             var preferredCourses = instructorSemesterSettings?.PreferredCourses ?? (roomSemesterAvailability is null ? instructor?.PreferredCourses ?? [] : []);
             var preferredTimeBlocks = instructorSemesterSettings?.PreferredTimeBlocks ?? (roomSemesterAvailability is null ? instructor?.PreferredTimeBlocks ?? [] : []);
-            if (instructor is not null && course is not null && (preferredCourses.Count > 0 || preferredTimeBlocks.Count > 0))
+            if (RuleEnabled("Preferred time blocks") && instructor is not null && course is not null && (preferredCourses.Count > 0 || preferredTimeBlocks.Count > 0))
             {
                 var prefersCourse = preferredCourses.Contains(course.CourseCode, StringComparer.OrdinalIgnoreCase);
                 var prefersTime = meetingDays.All(day => (UniversityScheduleRules.GetMeetingBlocks(section.TimeBlock, day, section.DurationMinutes, approvedBlocks) ?? []).All(required => preferredTimeBlocks.Any(block => SchedulingAvailability.Matches(block, day, required.TimeBlock))));
