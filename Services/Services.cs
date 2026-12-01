@@ -416,6 +416,7 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             var approvedBlock = approvedBlocks.FirstOrDefault(block => block.Enabled && block.TimeBlock == section.TimeBlock && block.CourseTypes.Contains(courseType));
             if (approvedBlock is null || (isAsynchronous != section.Day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)))
                 conflicts.Add(new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = section.CourseCode, Category = "Unapproved time block", Message = $"{section.CourseCode}: {section.TimeBlock} is not an enabled university block for {courseType.ToLowerInvariant()} courses in {draft.Semester}.", SuggestedAction = "Choose an enabled university scheduling block for this course type." });
+            var meetingDays = section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day];
             var instructor = instructorsList.FirstOrDefault(x => x.Id == section.InstructorId);
             List<string> availableBlocks = [];
             if (instructor is not null)
@@ -427,12 +428,12 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             if (course is null) conflicts.Add(new ConflictDetail { Code = "COURSE_NOT_FOUND", CourseCode = section.CourseCode, Category = "Course data", Message = $"{section.CourseCode}: offering not found.", SuggestedAction = "Return to the Planning Workspace and select a valid offering." });
             if (instructor is null) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNASSIGNED", CourseCode = section.CourseCode, Category = "Instructor assignment", Message = $"{section.CourseCode}: instructor is not assigned.", SuggestedAction = "Assign a qualified instructor who is available for this time block." });
             else if (course is not null && RuleEnabled("Instructor qualification") && !instructor.QualifiedCourses.Contains(course.CourseCode, StringComparer.OrdinalIgnoreCase)) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNQUALIFIED", CourseCode = section.CourseCode, Category = "Instructor qualification", Message = $"{section.CourseCode}: {instructor.Name} is not qualified to teach this course.", SuggestedAction = "Assign an instructor qualified for this course." });
-            else if (RuleEnabled("Instructor availability") && !availableBlocks.Any(block => SchedulingAvailability.Matches(block, section.Day, section.TimeBlock))) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Instructor availability", Message = $"{section.CourseCode}: {instructor.Name} is not available on {section.Day} at {section.TimeBlock}.", SuggestedAction = "Choose one of the instructor's available blocks for this semester." });
+            else if (RuleEnabled("Instructor availability") && meetingDays.Any(day => !availableBlocks.Any(block => SchedulingAvailability.Matches(block, day, section.TimeBlock)))) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Instructor availability", Message = $"{section.CourseCode}: {instructor.Name} is not available for every selected meeting day ({string.Join(", ", meetingDays)}) at {section.TimeBlock}.", SuggestedAction = "Choose days and a time when the instructor is available for every meeting." });
             if (room is null && !isAsynchronous) conflicts.Add(new ConflictDetail { Code = "ROOM_UNASSIGNED", CourseCode = section.CourseCode, Category = "Room assignment", Message = $"{section.CourseCode}: room is not assigned.", SuggestedAction = "Assign an available room with sufficient capacity and the required room type." });
             else if (!isAsynchronous && room is not null && course is not null && RuleEnabled("Room capacity") && room.Capacity < course.PredictedEnrollment) conflicts.Add(new ConflictDetail { Code = "ROOM_CAPACITY", CourseCode = section.CourseCode, Category = "Room capacity", Message = $"{section.CourseCode}: predicted enrollment is {course.PredictedEnrollment}, but {room.RoomNumber} has capacity {room.Capacity}.", SuggestedAction = "Assign a larger room or revise the predicted enrollment." });
             if (!isAsynchronous && room is not null && course is not null)
             {
-                if (RuleEnabled("Room availability") && !room.AvailableBlocks.Any(block => SchedulingAvailability.Matches(block, section.Day, section.TimeBlock))) conflicts.Add(new ConflictDetail { Code = "ROOM_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Room availability", Message = $"{section.CourseCode}: {room.RoomNumber} is not available on {section.Day} at {section.TimeBlock}.", SuggestedAction = "Choose a time block when the room is available." });
+                if (RuleEnabled("Room availability") && meetingDays.Any(day => !room.AvailableBlocks.Any(block => SchedulingAvailability.Matches(block, day, section.TimeBlock)))) conflicts.Add(new ConflictDetail { Code = "ROOM_UNAVAILABLE", CourseCode = section.CourseCode, Category = "Room availability", Message = $"{section.CourseCode}: {room.RoomNumber} is not available for every selected meeting day ({string.Join(", ", meetingDays)}) at {section.TimeBlock}.", SuggestedAction = "Choose a time block when the room is available on every meeting day." });
                 if (RuleEnabled("Required room equipment"))
                 {
                     var missingEquipment = (course.RequiredEquipment ?? [])
@@ -458,11 +459,11 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
             if (instructor is not null && course is not null && (preferredCourses.Count > 0 || preferredTimeBlocks.Count > 0))
             {
                 var prefersCourse = preferredCourses.Contains(course.CourseCode, StringComparer.OrdinalIgnoreCase);
-                var prefersTime = preferredTimeBlocks.Any(block => SchedulingAvailability.Matches(block, section.Day, section.TimeBlock));
-                var prefersDay = instructorSemesterSettings?.PreferredDays.Contains(section.Day, StringComparer.OrdinalIgnoreCase) == true;
+                var prefersTime = meetingDays.All(day => preferredTimeBlocks.Any(block => SchedulingAvailability.Matches(block, day, section.TimeBlock)));
+                var prefersDay = instructorSemesterSettings?.PreferredDays.Count > 0 && meetingDays.All(day => instructorSemesterSettings.PreferredDays.Contains(day, StringComparer.OrdinalIgnoreCase));
                 var preferenceNotes = new List<string>();
                 if (preferredCourses.Count > 0 && !prefersCourse) preferenceNotes.Add($"{instructor.Name} does not list {course.CourseCode} as a preferred course");
-                if (preferredTimeBlocks.Count > 0 && !prefersTime || instructorSemesterSettings?.PreferredDays.Count > 0 && !prefersDay) preferenceNotes.Add($"{section.Day} {section.TimeBlock} is not a preferred teaching block for {instructor.Name}");
+                if (preferredTimeBlocks.Count > 0 && !prefersTime || instructorSemesterSettings?.PreferredDays.Count > 0 && !prefersDay) preferenceNotes.Add($"{string.Join(", ", meetingDays)} {section.TimeBlock} is not a preferred teaching pattern for {instructor.Name}");
                 if (preferenceNotes.Count > 0)
                     conflicts.Add(new ConflictDetail
                     {
@@ -475,14 +476,18 @@ public sealed class ConflictService(IOfferingRepository offerings, IInstructorRe
                     });
             }
         }
-        foreach (var group in draft.Sections.Where(x => x.InstructorId != "" && !x.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase)).GroupBy(x => new { x.InstructorId, x.Day, x.TimeBlock }))
+        foreach (var group in draft.Sections.Where(x => x.InstructorId != "" && !x.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(section => (section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day]).Select(day => new { Section = section, Day = day }))
+            .GroupBy(x => new { x.Section.InstructorId, x.Day, x.Section.TimeBlock }))
         {
-            var courseCodes = group.Select(x => x.CourseCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var courseCodes = group.Select(x => x.Section.CourseCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (group.Count() > 1 && RuleEnabled("Avoid instructor time conflicts")) conflicts.Add(new ConflictDetail { Code = "INSTRUCTOR_OVERLAP", CourseCode = string.Join(", ", courseCodes), AffectedCourseCodes = courseCodes, Category = "Instructor overlap", Message = $"Instructor {group.Key.InstructorId} is assigned to multiple courses on {group.Key.Day} at {group.Key.TimeBlock}.", SuggestedAction = "Move one course to another available time block or instructor." });
         }
-        foreach (var group in draft.Sections.Where(x => x.RoomId != "" && !x.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase)).GroupBy(x => new { x.RoomId, x.Day, x.TimeBlock }))
+        foreach (var group in draft.Sections.Where(x => x.RoomId != "" && !x.TimeBlock.Equals("ASYNC", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(section => (section.MeetingDays is { Count: > 0 } ? section.MeetingDays : [section.Day]).Select(day => new { Section = section, Day = day }))
+            .GroupBy(x => new { x.Section.RoomId, x.Day, x.Section.TimeBlock }))
         {
-            var courseCodes = group.Select(x => x.CourseCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var courseCodes = group.Select(x => x.Section.CourseCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (group.Count() > 1 && RuleEnabled("Avoid room conflicts")) conflicts.Add(new ConflictDetail { Code = "ROOM_OVERLAP", CourseCode = string.Join(", ", courseCodes), AffectedCourseCodes = courseCodes, Category = "Room overlap", Message = $"Room {group.Key.RoomId} is assigned to multiple courses on {group.Key.Day} at {group.Key.TimeBlock}.", SuggestedAction = "Assign a different room or move one course to another time block." });
         }
         foreach (var group in draft.Sections.Where(x => x.InstructorId != "").GroupBy(x => x.InstructorId))
@@ -633,6 +638,7 @@ public sealed class DraftService(IDraftRepository drafts, IDraftVersionRepositor
             if (left.CourseOfferingId != right.CourseOfferingId || left.CourseCode != right.CourseCode || left.SectionNumber != right.SectionNumber
                 || left.InstructorId != right.InstructorId || left.InstructorName != right.InstructorName
                 || left.RoomId != right.RoomId || left.RoomNumber != right.RoomNumber || left.Day != right.Day
+                || !left.MeetingDays.SequenceEqual(right.MeetingDays, StringComparer.OrdinalIgnoreCase)
                 || left.TimeBlock != right.TimeBlock) return true;
         }
         return false;
@@ -653,6 +659,7 @@ public sealed class DraftService(IDraftRepository drafts, IDraftVersionRepositor
             RoomId = section.RoomId,
             RoomNumber = section.RoomNumber,
             Day = section.Day,
+            MeetingDays = [.. section.MeetingDays],
             TimeBlock = section.TimeBlock,
         }).ToList(),
         RequiredViolationCount = source.RequiredViolationCount,
@@ -675,11 +682,23 @@ public sealed class ScheduleEditService(IDraftService drafts, IConflictService c
         var section = draft.Sections.FirstOrDefault(x => x.CourseCode.Equals(courseCode, StringComparison.OrdinalIgnoreCase) && (!request.SectionNumber.HasValue || x.SectionNumber == request.SectionNumber.Value));
         if (section is null) return (draft, [new ConflictDetail { Code = "COURSE_NOT_IN_DRAFT", CourseCode = courseCode, Category = "Schedule edit", Message = $"{courseCode} is not present in this draft.", SuggestedAction = "Open a draft containing the selected course." }]);
 
+        var requestedDays = request.MeetingDays?.Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [request.Day];
+        var validDays = new[] { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Asynchronous" };
+        if (requestedDays.Count == 0 || requestedDays.Any(day => !validDays.Contains(day, StringComparer.OrdinalIgnoreCase))
+            || requestedDays.Contains("Asynchronous", StringComparer.OrdinalIgnoreCase) && requestedDays.Count != 1)
+            return (draft, [new ConflictDetail { Code = "INVALID_MEETING_DAYS", CourseCode = courseCode, Category = "Schedule edit", Message = "Choose one or more weekdays, or choose asynchronous delivery by itself.", SuggestedAction = "Select a valid recurring meeting pattern." }]);
+
+        requestedDays = requestedDays
+            .Select(day => validDays.First(validDay => validDay.Equals(day, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(day => Array.IndexOf(validDays, day))
+            .ToList();
+        var assignmentDay = requestedDays[0];
+
         const string courseType = "Lecture";
         var approvedBlocks = (await blockConfigurations.GetOrCreateAsync(draft.Semester)).Blocks;
         var approvedBlock = approvedBlocks.FirstOrDefault(block => block.Enabled && block.TimeBlock == request.TimeBlock && block.CourseTypes.Contains(courseType));
         var isAsynchronous = approvedBlock?.Category.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase) == true;
-        if (approvedBlock is null || (isAsynchronous != request.Day.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)))
+        if (approvedBlock is null || (isAsynchronous != assignmentDay.Equals("Asynchronous", StringComparison.OrdinalIgnoreCase)))
             return (draft, [new ConflictDetail { Code = "INVALID_TIME_BLOCK", CourseCode = courseCode, Category = "Unapproved time block", Message = $"{request.TimeBlock} is not an enabled university block for {courseType.ToLowerInvariant()} courses in {draft.Semester}.", SuggestedAction = "Choose an enabled university scheduling block for this course type." }]);
 
         var instructor = await instructors.GetAsync(request.InstructorId);
@@ -691,7 +710,8 @@ public sealed class ScheduleEditService(IDraftService drafts, IConflictService c
         section.RoomId = request.RoomId;
         section.RoomNumber = room?.RoomNumber ?? "Room unassigned";
 
-        section.Day = request.Day;
+        section.Day = assignmentDay;
+        section.MeetingDays = requestedDays;
         section.TimeBlock = request.TimeBlock;
 
         var details = await conflicts.ValidateDetailedAsync(draft);

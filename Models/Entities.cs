@@ -160,6 +160,7 @@ public sealed class ScheduledSection
     public string RoomId { get; set; } = "";
     public string RoomNumber { get; set; } = "";
     public string Day { get; set; } = "";
+    public List<string> MeetingDays { get; set; } = [];
     public string TimeBlock { get; set; } = "";
 }
 
