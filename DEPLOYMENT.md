@@ -146,7 +146,7 @@ gcloud run deploy $API_SERVICE `
   --memory 1Gi `
   --max 3 `
   --service-account $RUNTIME_SA `
-  --set-env-vars="MongoDb__DatabaseName=schedulespark,Google__ClientId=$GOOGLE_CLIENT_ID,FrontendOrigins__0=https://placeholder.invalid" `
+  --set-env-vars="MongoDb__DatabaseName=schedulespark,Google__ClientId=$GOOGLE_CLIENT_ID,Session__Issuer=ScheduleSpark,Session__Audience=ScheduleSpark.Web,FrontendOrigins__0=https://placeholder.invalid" `
   --set-secrets="MongoDb__ConnectionString=schedulespark-mongodb-uri:1,Session__SigningKey=schedulespark-session-signing-key:1"
 
 $API_URL = gcloud run services describe $API_SERVICE --region $REGION --format='value(status.url)'
