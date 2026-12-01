@@ -1,4 +1,4 @@
-﻿using MongoDB.Driver;
+using MongoDB.Driver;
 using ScheduleSpark.Api.Models;
 
 namespace ScheduleSpark.Api.Infrastructure;
@@ -152,362 +152,38 @@ public sealed class DatabaseSeeder(MongoDbContext db)
     private async Task SeedCourseOfferingsAsync()
     {
         var courses = new List<CourseOffering>
-    {
-        // Undergraduate courses
-        new()
         {
-            CourseCode = "ICSI 201",
-            CourseTitle = "Introduction to Programming",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 80
-        },
-        new()
-        {
-            CourseCode = "ICSI 207",
-            CourseTitle = "Object-Oriented Programming",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 70
-        },
-        new()
-        {
-            CourseCode = "ICSI 210",
-            CourseTitle = "Discrete Structures",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 80
-        },
-        new()
-        {
-            CourseCode = "ICSI 213",
-            CourseTitle = "Data Structures",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 75
-        },
-        new()
-        {
-            CourseCode = "ICSI 235",
-            CourseTitle = "AI for All",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 50
-        },
-        new()
-        {
-            CourseCode = "ICSI 300Z",
-            CourseTitle = "Societal and Ethical Implications of Computing",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 60
-        },
-        new()
-        {
-            CourseCode = "ICSI 302",
-            CourseTitle = "Systems I: C and Computer Organization",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 50
-        },
-        new()
-        {
-            CourseCode = "ICSI 311",
-            CourseTitle = "Principles of Programming Languages",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 40
-        },
-        new()
-        {
-            CourseCode = "ICSI 333",
-            CourseTitle = "System Fundamentals",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 50
-        },
-        new()
-        {
-            CourseCode = "ICSI 401",
-            CourseTitle = "Numerical Methods",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 30
-        },
-        new()
-        {
-            CourseCode = "ICSI 402",
-            CourseTitle = "Systems II: Operating Systems and Networking",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 35
-        },
-        new()
-        {
-            CourseCode = "ICSI 403",
-            CourseTitle = "Design and Analysis of Algorithms",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 45
-        },
-        new()
-        {
-            CourseCode = "ICSI 404",
-            CourseTitle = "Computer Architecture and Organization",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 35
-        },
-        new()
-        {
-            CourseCode = "ICSI 407",
-            CourseTitle = "Human Computer Interaction",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 30
-        },
-        new()
-        {
-            CourseCode = "ICSI 409",
-            CourseTitle = "Automata and Formal Languages",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 35
-        },
-        new()
-        {
-            CourseCode = "ICSI 410",
-            CourseTitle = "Database Systems",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 40
-        },
-        new()
-        {
-            CourseCode = "ICSI 412",
-            CourseTitle = "Operating Systems",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 35
-        },
-        new()
-        {
-            CourseCode = "ICSI 416",
-            CourseTitle = "Computer Communication Networks",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 35
-        },
-        new()
-        {
-            CourseCode = "ICSI 417",
-            CourseTitle = "Compiler Construction",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "ICSI 418Y",
-            CourseTitle = "Software Engineering",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 40
-        },
-        new()
-        {
-            CourseCode = "ICSI 424",
-            CourseTitle = "Computer Security",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 35
-        },
-        new()
-        {
-            CourseCode = "ICSI 426",
-            CourseTitle = "Cryptography",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "ICSI 431",
-            CourseTitle = "Data Mining",
-            ProgramLevel = "Undergraduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 30
-        },
-
-        // Graduate courses
-        new()
-        {
-            CourseCode = "CSI 500",
-            CourseTitle = "Operating Systems",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 30
-        },
-        new()
-        {
-            CourseCode = "CSI 501",
-            CourseTitle = "Computational Linear Algebra, Nonlinear Algebra, and Optimization",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "CSI 502",
-            CourseTitle = "Computer Graphics",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "CSI 503",
-            CourseTitle = "Algorithms and Data Structures",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 35
-        },
-        new()
-        {
-            CourseCode = "CSI 508",
-            CourseTitle = "Database Systems I",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 30
-        },
-        new()
-        {
-            CourseCode = "CSI 509",
-            CourseTitle = "Automata and Theory of Computation",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "CSI 516",
-            CourseTitle = "Computer Communications Networks",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 30,
-            CrossListedWith = "ICSI 416"
-        },
-        new()
-        {
-            CourseCode = "CSI 518",
-            CourseTitle = "Software Engineering",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 4,
-            PredictedEnrollment = 30
-        },
-        new()
-        {
-            CourseCode = "CSI 521",
-            CourseTitle = "Discrete Mathematics with Applications",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "CSI 524",
-            CourseTitle = "Computer Security",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 30
-        },
-        new()
-        {
-            CourseCode = "CSI 525",
-            CourseTitle = "Mobile Wireless Networks",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "CSI 526",
-            CourseTitle = "Cryptography",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "CSI 529",
-            CourseTitle = "Probability and Computing",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        },
-        new()
-        {
-            CourseCode = "CSI 531",
-            CourseTitle = "Data Mining",
-            ProgramLevel = "Graduate",
-            Semester = "Fall 2026",
-            Credits = 3,
-            PredictedEnrollment = 25
-        }
-    };
+            new() { CourseCode = "CSI 500", CourseTitle = "Operating Systems", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 30 },
+            new() { CourseCode = "CSI 508", CourseTitle = "Database Systems I", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 30 },
+            new() { CourseCode = "CSI 516", CourseTitle = "Computer Communications Networks", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 30, CrossListedWith = "ECE 516" },
+            new() { CourseCode = "CSI 531", CourseTitle = "Data Mining", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 25 },
+            new() { CourseCode = "CSI 535", CourseTitle = "Artificial Intelligence I", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 25 },
+            new() { CourseCode = "CSI 536", CourseTitle = "Machine Learning", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 25 },
+            new() { CourseCode = "CSI 519", CourseTitle = "Advanced Programming Concepts", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 25 },
+            new() { CourseCode = "CSI 529", CourseTitle = "Probability and Computing", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 25 },
+            new() { CourseCode = "CSI 509", CourseTitle = "Automata and Theory of Computation", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 25 },
+            new() { CourseCode = "CSI 521", CourseTitle = "Discrete Mathematics with Applications", ProgramLevel = "Graduate", Semester = "Fall 2026", Credits = 3, PredictedEnrollment = 25 },
+        };
 
         foreach (var course in courses)
         {
             var existing = await db.Offerings
-                .Find(x =>
-                    x.CourseCode == course.CourseCode &&
-                    x.Semester == course.Semester)
+                .Find(x => x.CourseCode == course.CourseCode && x.Semester == course.Semester)
                 .FirstOrDefaultAsync();
 
             if (existing is null)
             {
-                if (await db.CourseCatalog.Find(item => item.CourseCode == course.CourseCode).AnyAsync()) continue;
                 await db.Offerings.InsertOneAsync(course);
+                continue;
             }
+
+            existing.CourseTitle = course.CourseTitle;
+            existing.ProgramLevel = course.ProgramLevel;
+            existing.Credits = course.Credits;
+            existing.CrossListedWith = course.CrossListedWith;
+            await db.Offerings.ReplaceOneAsync(item => item.Id == existing.Id, existing);
         }
     }
-
     private async Task SeedInstructorsAsync()
     {
         var instructors = new List<Instructor>
@@ -516,20 +192,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Jeff Offutt",
             QualifiedCourses =
-            [
-                "ICSI 418Y",
-                "CSI 518",
-                "ICSI 407"
-            ],
+            ["CSI 519", "CSI 500"],
             PreferredCourses =
-            [
-                "ICSI 418Y",
-                "CSI 518"
-            ],
+            ["CSI 519"],
             AvailableBlocks =
             [
-                "Monday 09:20-10:10",
-                "Wednesday 09:20-10:10",
+                "Monday 10:10-11:30",
+                "Wednesday 10:10-11:30",
                 "Thursday 15:00-16:20"
             ],
             MaximumCourseLoad = 2,
@@ -540,21 +209,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Maryam Arab",
             QualifiedCourses =
-            [
-                "CSI 503",
-                "CSI 521",
-                "CSI 529"
-            ],
+            ["CSI 521", "CSI 529", "CSI 509"],
             PreferredCourses =
-            [
-                "CSI 503",
-                "CSI 529"
-            ],
+            ["CSI 529"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
                 "Tuesday 13:30-14:50",
-                "Thursday 10:10-11:30"
+                "Thursday 10:30-11:50"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = false
@@ -564,21 +226,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Shashank Arora",
             QualifiedCourses =
-            [
-                "ICSI 424",
-                "ICSI 426",
-                "CSI 524",
-                "CSI 526"
-            ],
+            ["CSI 535", "CSI 536", "CSI 531"],
             PreferredCourses =
-            [
-                "ICSI 424",
-                "CSI 524"
-            ],
+            ["CSI 535"],
             AvailableBlocks =
             [
-                "Tuesday 09:20-10:10",
-                "Wednesday 13:30-14:50",
+                "Tuesday 09:00-10:20",
+                "Wednesday 15:00-16:20",
                 "Thursday 15:00-16:20"
             ],
             MaximumCourseLoad = 2,
@@ -589,21 +243,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Pradeep K. Atrey",
             QualifiedCourses =
-            [
-                "CSI 531",
-                "CSI 532",
-                "ICSI 431"
-            ],
+            ["CSI 531", "CSI 535", "CSI 536"],
             PreferredCourses =
-            [
-                "CSI 531",
-                "ICSI 431"
-            ],
+            ["CSI 531", "CSI 536"],
             AvailableBlocks =
             [
-                "Monday 13:30-14:50",
+                "Monday 15:00-16:20",
                 "Wednesday 15:00-16:20",
-                "Friday 09:20-10:10"
+                "Friday 10:10-11:30"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = false
@@ -613,17 +260,9 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Petko Bogdanov",
             QualifiedCourses =
-            [
-                "CSI 531",
-                "CSI 529",
-                "ICSI 431",
-                "ICSI 403"
-            ],
+            ["CSI 531", "CSI 536", "CSI 529"],
             PreferredCourses =
-            [
-                "CSI 531",
-                "ICSI 403"
-            ],
+            ["CSI 531", "CSI 536"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
@@ -638,22 +277,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Ming-Ching Chang",
             QualifiedCourses =
-            [
-                "CSI 502",
-                "CSI 531",
-                "ICSI 422",
-                "ICSI 431"
-            ],
+            ["CSI 535", "CSI 536", "CSI 531"],
             PreferredCourses =
-            [
-                "CSI 502",
-                "ICSI 422"
-            ],
+            ["CSI 536", "CSI 535"],
             AvailableBlocks =
             [
-                "Tuesday 10:10-11:30",
+                "Tuesday 10:30-11:50",
                 "Wednesday 15:00-16:20",
-                "Thursday 09:20-10:10"
+                "Thursday 09:00-10:20"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = true
@@ -663,19 +294,9 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Jeong-Hyon Hwang",
             QualifiedCourses =
-            [
-                "CSI 508",
-                "CSI 516",
-                "CSI 520",
-                "ICSI 410",
-                "ICSI 416"
-            ],
+            ["CSI 508", "CSI 516", "CSI 500"],
             PreferredCourses =
-            [
-                "CSI 508",
-                "CSI 516",
-                "ICSI 410"
-            ],
+            ["CSI 508", "CSI 516"],
             AvailableBlocks =
             [
                 "Monday 15:00-16:20",
@@ -690,22 +311,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Xin Li",
             QualifiedCourses =
-            [
-                "CSI 502",
-                "CSI 531",
-                "CSI 532",
-                "ICSI 422",
-                "ICSI 431"
-            ],
+            ["CSI 531", "CSI 535", "CSI 536"],
             PreferredCourses =
-            [
-                "CSI 531",
-                "ICSI 431"
-            ],
+            ["CSI 531", "CSI 536"],
             AvailableBlocks =
             [
-                "Monday 13:30-14:50",
-                "Tuesday 09:20-10:10",
+                "Monday 15:00-16:20",
+                "Tuesday 09:00-10:20",
                 "Friday 10:10-11:30"
             ],
             MaximumCourseLoad = 2,
@@ -716,21 +328,13 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Sherry Sahebi",
             QualifiedCourses =
-            [
-                "CSI 531",
-                "CSI 532",
-                "ICSI 431",
-                "ICSI 407"
-            ],
+            ["CSI 531", "CSI 535", "CSI 536"],
             PreferredCourses =
-            [
-                "CSI 531",
-                "ICSI 407"
-            ],
+            ["CSI 531", "CSI 535"],
             AvailableBlocks =
             [
                 "Tuesday 13:30-14:50",
-                "Wednesday 09:20-10:10",
+                "Wednesday 10:10-11:30",
                 "Thursday 15:00-16:20"
             ],
             MaximumCourseLoad = 2,
@@ -741,22 +345,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Vladimir Kuperman",
             QualifiedCourses =
-            [
-                "ICSI 402",
-                "ICSI 416",
-                "CSI 516",
-                "CSI 525"
-            ],
+            ["CSI 500", "CSI 516"],
             PreferredCourses =
-            [
-                "ICSI 402",
-                "ICSI 416"
-            ],
+            ["CSI 500", "CSI 516"],
             AvailableBlocks =
             [
                 "Monday 10:10-11:30",
-                "Wednesday 13:30-14:50",
-                "Thursday 09:20-10:10"
+                "Wednesday 15:00-16:20",
+                "Thursday 09:00-10:20"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = true
@@ -766,22 +362,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Michael Phipps",
             QualifiedCourses =
-            [
-                "ICSI 311",
-                "ICSI 417",
-                "ICSI 404",
-                "ICSI 412"
-            ],
+            ["CSI 500", "CSI 519", "CSI 509"],
             PreferredCourses =
-            [
-                "ICSI 311",
-                "ICSI 417"
-            ],
+            ["CSI 519", "CSI 500"],
             AvailableBlocks =
             [
-                "Tuesday 10:10-11:30",
+                "Tuesday 10:30-11:50",
                 "Wednesday 15:00-16:20",
-                "Friday 09:20-10:10"
+                "Friday 10:10-11:30"
             ],
             MaximumCourseLoad = 3,
             PrefersBackToBack = true
@@ -791,22 +379,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Abram Magner",
             QualifiedCourses =
-            [
-                "CSI 503",
-                "CSI 521",
-                "CSI 529",
-                "CSI 531"
-            ],
+            ["CSI 521", "CSI 529", "CSI 509"],
             PreferredCourses =
-            [
-                "CSI 503",
-                "CSI 521"
-            ],
+            ["CSI 529", "CSI 521"],
             AvailableBlocks =
             [
-                "Monday 09:20-10:10",
+                "Monday 10:10-11:30",
                 "Tuesday 13:30-14:50",
-                "Thursday 10:10-11:30"
+                "Thursday 10:30-11:50"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = false
@@ -816,22 +396,14 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Paliath Narendran",
             QualifiedCourses =
-            [
-                "CSI 509",
-                "CSI 517",
-                "ICSI 409",
-                "ICSI 417"
-            ],
+            ["CSI 509", "CSI 519", "CSI 521"],
             PreferredCourses =
-            [
-                "CSI 509",
-                "CSI 517"
-            ],
+            ["CSI 509", "CSI 519"],
             AvailableBlocks =
             [
                 "Monday 15:00-16:20",
                 "Wednesday 10:10-11:30",
-                "Friday 13:30-14:50"
+                "Friday 13:10-14:30"
             ],
             MaximumCourseLoad = 2,
             PrefersBackToBack = false
@@ -841,19 +413,12 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         {
             Name = "Mariya Zheleva",
             QualifiedCourses =
-            [
-                "CSI 516",
-                "CSI 525",
-                "ICSI 416"
-            ],
+            ["CSI 516", "CSI 535", "CSI 536"],
             PreferredCourses =
-            [
-                "CSI 516",
-                "CSI 525"
-            ],
+            ["CSI 516", "CSI 536"],
             AvailableBlocks =
             [
-                "Tuesday 09:20-10:10",
+                "Tuesday 09:00-10:20",
                 "Thursday 13:30-14:50",
                 "Friday 15:00-16:20"
             ],
@@ -1075,32 +640,15 @@ public sealed class DatabaseSeeder(MongoDbContext db)
             }
         }
     }
-    private static List<string> DefaultRoomBlocks()
-    {
-        return
-        [
-            "Monday 08:00-09:20",
-        "Monday 09:20-10:10",
-        "Monday 10:10-11:30",
-        "Monday 13:30-14:50",
-        "Tuesday 08:00-09:20",
-        "Tuesday 09:20-10:10",
-        "Tuesday 10:10-11:30",
-        "Tuesday 13:30-14:50",
-        "Wednesday 08:00-09:20",
-        "Wednesday 09:20-10:10",
-        "Wednesday 10:10-11:30",
-        "Wednesday 13:30-14:50",
-        "Thursday 08:00-09:20",
-        "Thursday 09:20-10:10",
-        "Thursday 10:10-11:30",
-        "Thursday 13:30-14:50",
-        "Friday 08:00-09:20",
-        "Friday 09:20-10:10",
-        "Friday 10:10-11:30"
-        ];
-    }
+    private static List<string> DefaultRoomBlocks() => UniversityScheduleBlocks.Defaults()
+        .Where(block => block.TimeBlock != "ASYNC")
+        .SelectMany(block => block.AvailableDays.Select(day => $"{day} {block.TimeBlock}"))
+        .ToList();
 
+    private static List<string> LabRoomBlocks() => UniversityScheduleBlocks.Defaults()
+        .Where(block => block.TimeBlock != "ASYNC" && block.Category != "Evening")
+        .SelectMany(block => block.AvailableDays.Select(day => $"{day} {block.TimeBlock}"))
+        .ToList();
     private static List<string> NormalizeUniversityBlocks(IEnumerable<string> selections)
     {
         var blocks = UniversityScheduleBlocks.Defaults();
@@ -1118,20 +666,4 @@ public sealed class DatabaseSeeder(MongoDbContext db)
         return normalized.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    private static List<string> LabRoomBlocks()
-    {
-        return
-        [
-            "Monday 09:20-10:10",
-        "Monday 10:10-11:30",
-        "Tuesday 09:20-10:10",
-        "Tuesday 10:10-11:30",
-        "Wednesday 09:20-10:10",
-        "Wednesday 10:10-11:30",
-        "Thursday 09:20-10:10",
-        "Thursday 10:10-11:30",
-        "Friday 09:20-10:10",
-        "Friday 10:10-11:30"
-        ];
-    }
 }

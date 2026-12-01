@@ -41,6 +41,7 @@ public sealed class ScheduleImportService(
         }
 
         var tables = new List<ImportTable>();
+        var hasReadableWorkbook = false;
         foreach (var file in files)
         {
             if (file.Length > 20 * 1024 * 1024)
@@ -54,7 +55,22 @@ public sealed class ScheduleImportService(
                 using var reader = new StreamReader(file.OpenReadStream(), Encoding.UTF8, true);
                 tables.Add(ClassifyCsv(Path.GetFileNameWithoutExtension(file.FileName), await reader.ReadToEndAsync()));
             }
-            else if (extension == ".xlsx") tables.AddRange(await ReadWorkbookAsync(file));
+            else if (extension == ".xlsx")
+            {
+                try
+                {
+                    tables.AddRange(await ReadWorkbookAsync(file));
+                    hasReadableWorkbook = true;
+                }
+                catch (InvalidDataException)
+                {
+                    errors.Add(new("Error", file.FileName, 0, "This file is not a valid .xlsx workbook. It may be damaged, incomplete, or a CSV/.xls file renamed to .xlsx. Re-save it as an Excel Workbook (.xlsx), or upload it as .csv."));
+                }
+                catch (System.Xml.XmlException)
+                {
+                    errors.Add(new("Error", file.FileName, 0, "The workbook contents are damaged or invalid. Open it in Excel and save a fresh copy as an Excel Workbook (.xlsx)."));
+                }
+            }
             else errors.Add(new("Error", file.FileName, 0, "Only .csv and .xlsx files are supported. Save older .xls workbooks as .xlsx first."));
         }
 
@@ -64,7 +80,7 @@ public sealed class ScheduleImportService(
             return new(batch, warnings, errors, false);
         }
 
-        if (files.Any(file => Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase)))
+        if (hasReadableWorkbook)
         {
             var requiredSheets = new[] { "Courses", "Instructors", "InstructorAvailability", "Constraints" };
             foreach (var missingSheet in requiredSheets.Where(name => !tables.Any(table => table.Name == name)))
