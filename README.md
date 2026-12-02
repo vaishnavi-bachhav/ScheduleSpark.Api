@@ -120,10 +120,7 @@ In that setup, use `http://localhost:8080` as `VITE_API_BASE_URL` in the fronten
 dotnet build ScheduleSpark.sln
 ```
 
-## Run 
-```sh
-dotnet run ScheduleSpark.sln
-```
+To run the API project explicitly from this directory, use `dotnet run --project ScheduleSpark.Api.csproj` after configuring the Google client ID and session signing key described above.
 
 ## Startup data
 
@@ -139,10 +136,17 @@ All endpoints are available from Swagger at `/swagger`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `GET` | `/api/planning/semesters` | List semesters |
+| `POST` | `/api/planning/semesters` | Create a semester and optionally copy selected settings |
+| `DELETE` | `/api/planning/semesters/{name}` | Delete a semester and selected associated data |
 | `GET` | `/api/planning/workspace/{semester}` | Load semester offerings, resources, constraints, and block settings |
+| `GET` | `/api/courses/catalog` | List reusable course catalog entries |
+| `POST` | `/api/courses/catalog` | Add a course to the reusable course catalog |
+| `PUT` | `/api/courses/catalog/{courseCode}` | Update a course catalog entry |
 | `POST` | `/api/planning/offerings` | Add an offering |
 | `PUT` | `/api/planning/blocks/{semester}` | Save approved scheduling blocks |
 | `PUT` | `/api/planning/instructors/{instructorId}/availability/{semester}` | Save instructor availability |
+| `PUT` | `/api/planning/rooms/{roomId}/availability/{semester}` | Save room availability |
 | `POST` | `/api/planning/import/preview` | Validate uploaded CSV or Excel files without importing |
 | `POST` | `/api/planning/import/confirm` | Confirm a validated import batch |
 
