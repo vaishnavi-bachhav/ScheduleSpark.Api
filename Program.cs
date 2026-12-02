@@ -88,9 +88,17 @@ builder.Services.AddSwaggerGen(options =>
         Description = "Course scheduling assistant API"
     });
 });
-var frontendOrigins = builder.Configuration.GetSection("FrontendOrigins").Get<string[]>() ?? ["http://localhost:5173", "https://localhost:5173"];
-builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
-    policy.WithOrigins(frontendOrigins).AllowAnyHeader().AllowAnyMethod()));
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Frontend", policy =>
+    {
+        policy
+            .AllowAnyOrigin()
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
 
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())

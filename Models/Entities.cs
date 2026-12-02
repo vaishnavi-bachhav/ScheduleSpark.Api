@@ -37,6 +37,7 @@ public sealed class RoomSemesterAvailability : MongoEntity
     public List<string> AvailableBlocks { get; set; } = [];
 }
 
+[BsonIgnoreExtraElements]
 public sealed class CourseOffering : MongoEntity
 {
     public string CatalogCourseId { get; set; } = "";
